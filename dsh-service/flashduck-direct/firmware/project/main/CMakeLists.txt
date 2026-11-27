@@ -1,0 +1,30 @@
+idf_component_register(
+    SRCS
+        "direct_main.c"
+        "direct_display.c"
+        "direct_motion.c"
+        "direct_mode.c"
+        "direct_web.c"
+        "direct_ble.c"
+    INCLUDE_DIRS "."
+    EMBED_TXTFILES "gamepad.html"
+    REQUIRES
+        bt
+        esp_coex
+        esp_driver_gpio
+        esp_driver_ledc
+        esp_driver_spi
+        esp_event
+        esp_http_server
+        esp_lcd
+        esp_hw_support
+        esp_netif
+        esp_psram
+        esp_system
+        esp_timer
+        esp_wifi
+        freertos
+        log
+        lwip
+        nvs_flash
+)

@@ -1,6 +1,13 @@
-# FlashDuck 第一期：手机热点手柄与 Pad 蓝牙手柄
+# FlashDuck 直控：手机热点／BLE 与场地网关
 
-**首选方案（设计，尚未实现）**：鸭子开带密码的 Wi-Fi 热点并提供本地网页，手机连热点后用 Safari 或 Chrome 操作五档颈位。不需要小程序、BLE、Agent、公网或场地电脑。网页、图标和脚本随固件提供，不从 CDN 加载。需要改用 Loom Pad 时，从网页配置「连接 Pad」，按下面的流程交接到原生 BLE 手柄；现有场地网关保留作调试，不是热点模式的部署前提。
+| 已有实现 | 入口与范围 | 离线复验（仓库根目录） |
+| --- | --- | --- |
+| [手机热点 → 手机原生 BLE v1](firmware/README.md) | 鸭端 `firmware/project/`。按鸭子屏幕显示加入 `FlashDuck-xxxxxx`（默认密码 `66668888`），打开 `http://192.168.4.1/`；网页手柄为左、回中、右三档。临时配对窗口约两分钟；手机 BLE GATT 客户端完成绑定后重启，热点关闭，只有绑定手机可控制。已开机后长按 BOOT 约五秒再松开可清除授权并恢复热点。无需 Pad、网关或公网。 | `python3 dsh-service/flashduck-direct/firmware/tests/run-hotspot.py`；`node --test dsh-service/flashduck-direct/firmware/tests/gamepad.test.mjs` |
+| [Pad／场地网关 → HTTP 鸭端](firmware/README-gateway.md) | 网关程序、模拟鸭、五档颈位、专用 HTTP 固件和[Pad 工具原型](pad/README.md)。固件使用 `firmware/src/`，与热点镜像不能互换。 | `python3 dsh-service/flashduck-direct/firmware/tests/run.py`；`node --test dsh-service/flashduck-direct/test/*.test.mjs` |
+
+热点 v1 每次启动默认锁止；只有逐台校准、现场确认居中并短按 BOOT 后才可发颈轴指令。两套镜像都没有物理到位回执，不提供步行、开合嘴或急停。热点版校准单位为 µs；网关版用角度和独立设备密钥。不要混用 NVS 文件或镜像。下列五档网页与 Loom Pad 接管为扩展设计，**不是**热点 v1 的已交付功能；[二期低电回窝](../docs/flashduck-auto-dock-v2.md)也是设计稿。
+
+**五档热点与 Loom Pad 接管（设计）**：鸭子开带密码的 Wi-Fi 热点并提供本地网页，手机连热点后用 Safari 或 Chrome 操作五档颈位。不需要小程序、BLE、Agent、公网或场地电脑。网页、图标和脚本随固件提供，不从 CDN 加载。需要改用 Loom Pad 时，从网页配置「连接 Pad」，按下面的流程交接到原生 BLE 手柄；现有场地网关保留作调试，不是热点模式的部署前提。
 
 **使用路径**：连接指定鸭子的 Wi-Fi → 即使提示无互联网也保留连接 → 浏览器打开印在说明卡上的本地地址（规划 `http://192.168.4.1/`，需固件固定此地址）→ 成人在鸭端确认控制 → 孩子按键。Wi-Fi 入网码与网页地址是两个步骤，不依赖系统自动弹出门户。仅在热点接口提供手柄；连上 Wi-Fi、打开页或刷新页都不能直接发动作。鸭端签发短时、单控制者会话；浏览器仅提交方向与请求 ID，不提供底层密钥或任意角度入口。首版不把热点桥接到公网。
 
@@ -34,7 +41,7 @@
 3. 取消、超时或配对失败：关闭本次广播，不执行动作；仍有效的原网页会话可继续控制。BLE 控制中掉线：锁键，不自动交回手机、不补发旧指令。可由已绑定 Pad 重新握手，或由成人在鸭端实体确认返回热点模式，再领取新网页会话。已保存绑定不等于上电解锁。
 4. 验收：网页上点击一次切换，Pad 可接管原五档颈位；等待时不能发送动作；交接后旧网页请求被拒绝；另一台未授权 Pad 不能抢占。配对失败、两个手柄同时按键、BLE 掉线及重新上电均不应引起额外运动。Pad 可保持连接自己的 Wi-Fi，蓝牙只传控制与回执。
 
-以下两段 HTTP 接口是已实现的网关版，不代表鸭端热点网页或 BLE 服务已可用。
+以下两段 HTTP 接口只属于已实现的网关版，与热点 v1 的三档网页及 BLE GATT 协议不同。
 
 ## 与原有聊天版的区别
 
@@ -71,4 +78,4 @@ node --test dsh-service/test/*.test.mjs dsh-service/flashduck-direct/test/*.test
 node dsh-service/flashduck-direct/pad/verify.mjs --loopback
 ```
 
-[Pad Agent 工具与模拟器验证](pad/README.md) · [网关实现](bridge.mjs) · [鸭端固件、编译与授权配置](firmware/README.md)。所有测试都不得依赖真机移动。真机验收需要已核准的样机、机械范围和可立即切断舵机动力的成人；先在不接舵机的条件下验证 GPIO7 的波形、其余脚没有 PWM，再在台架上检查脖子方向和其余关节静止。网络身份和设备凭证必须分开，不使用 DSH 管理令牌。
+[Pad Agent 工具与模拟器验证](pad/README.md) · [网关实现](bridge.mjs) · [网关版鸭端固件、编译与授权配置](firmware/README-gateway.md)。所有测试都不得依赖真机移动。真机验收需要已核准的样机、机械范围和可立即切断舵机动力的成人；先在不接舵机的条件下验证 GPIO7 的波形、其余脚没有 PWM，再在台架上检查脖子方向和其余关节静止。网络身份和设备凭证必须分开，不使用 DSH 管理令牌。

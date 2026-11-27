@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="flashduck-csrf" content="@@FLASHDUCK_CSRF@@">
+  <meta name="color-scheme" content="light dark">
+  <title>FlashDuck 手柄</title>
+  <style nonce="@@FLASHDUCK_NONCE@@">
+    :root { font: 16px / 1.5 system-ui, -apple-system, sans-serif; color: #172233; background: #f4f7fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    main { max-width: 34rem; margin: 0 auto; }
+    header, section { margin-bottom: 1rem; }
+    header p, section p { margin: .45rem 0; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    h2 { margin: 0; font-size: 1.15rem; }
+    section { border-radius: 1rem; padding: 1rem; background: #fff; border: 1px solid #d6deea; }
+    .pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin-top: .9rem; }
+    button { appearance: none; min-height: 3.2rem; color: white; background: #174b84; border: 1px solid transparent; border-radius: .7rem; padding: .35rem; font: 600 1rem system-ui, -apple-system, sans-serif; cursor: pointer; touch-action: manipulation; }
+    button:active { background: #0d365f; }
+    button:disabled { color: #566477; background: #e3e9ef; cursor: default; }
+    button:focus-visible { outline: 3px solid #0787a2; outline-offset: 3px; }
+    button span { display: block; line-height: 1.1; }
+    .pad button { min-height: 4.2rem; }
+    .pad button span:first-child { font-size: 1.35rem; margin-bottom: .3rem; }
+    .status { min-height: 1.6rem; padding-top: .35rem; }
+    #pair { width: 100%; margin-top: .55rem; }
+    details code { overflow-wrap: anywhere; }
+    #passkey { display: block; font: 700 clamp(1.8rem, 10vw, 2.65rem) ui-monospace, monospace; letter-spacing: .16em; text-align: center; margin-top: .45rem; user-select: all; }
+    #passkey[hidden] { display: none; }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #e9f0fa; background: #111b29; }
+      section { background: #1e2d40; border-color: #40516b; }
+      button { color: #0c2139; background: #b2d1fc; }
+      button:active { background: #8abaf6; }
+      button:disabled { color: #afbbcc; background: #38485e; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FlashDuck 手柄</h1>
+    <p>只控制颈部。若手机提示这个 Wi‑Fi 无互联网，请保持连接并在浏览器打开本页。</p>
+  </header>
+  <section aria-labelledby="move-title">
+    <h2 id="move-title">单次转头</h2>
+    <p>确认颈部在校准中位后，短按并松开板上的 BOOT 键解锁。每次点按发一条指令；回中不是急停。</p>
+    <div class="pad">
+      <button type="button" data-direction="1" disabled><span aria-hidden="true">←</span><span>向左</span></button>
+      <button type="button" data-direction="0" disabled><span aria-hidden="true">●</span><span>回中</span></button>
+      <button type="button" data-direction="2" disabled><span aria-hidden="true">→</span><span>向右</span></button>
+    </div>
+    <p id="move-status" class="status" role="status">等待操作</p>
+  </section>
+  <section aria-labelledby="pair-title">
+    <h2 id="pair-title">BLE 配对</h2>
+    <p>生成配对码后，打开手机上的原生 BLE/GATT 工具（例如 nRF Connect 或 LightBlue），连接 <strong>FlashDuck</strong>，按系统提示输入配对码。浏览器不会发起蓝牙连接。</p>
+    <details>
+      <summary>没有出现配对提示？</summary>
+      <p>在 GATT 工具中读取配对特征 <code>5b5d1c01-2e0b-4ca5-9d15-4204b791da8e</code>。配对成功后鸭子可能重启，等 FlashDuck 再出现时重新连接。</p>
+    </details>
+    <button type="button" id="pair" disabled>生成六位配对码</button>
+    <output id="passkey" aria-label="六位配对码" hidden></output>
+    <p id="pair-status" class="status" role="status"></p>
+  </section>
+  <noscript>请在开启 JavaScript 的浏览器中打开本页。</noscript>
+</main>
+<script nonce="@@FLASHDUCK_NONCE@@">
+  (() => {
+    'use strict';
+    const csrf = document.querySelector('meta[name="flashduck-csrf"]').content;
+    const buttons = Array.from(document.querySelectorAll('button[data-direction]'));
+    const moveStatus = document.getElementById('move-status');
+    const pair = document.getElementById('pair');
+    const passkey = document.getElementById('passkey');
+    const pairStatus = document.getElementById('pair-status');
+    if (!/^[0-9a-f]{32}$/.test(csrf) || typeof fetch !== 'function' || typeof AbortController !== 'function') {
+      moveStatus.textContent = '页面无法安全连接。请用较新的浏览器重新打开。';
+      return;
+    }
+    let busy = false;
+    let pairing = false;
+    let pairReadyAt = 0;
+    const update = () => {
+      for (const button of buttons) button.disabled = busy || pairing;
+      pair.disabled = busy || pairing || Date.now() < pairReadyAt;
+    };
+    const pause = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+    const post = async (url, body) => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 3300);
+      const headers = { 'X-FlashDuck-CSRF': csrf };
+      const options = { method: 'POST', mode: 'same-origin', cache: 'no-store', credentials: 'omit', redirect: 'error', headers, signal: controller.signal };
+      if (body !== undefined) {
+        headers['Content-Type'] = 'text/plain';
+        options.body = body;
+      }
+      try {
+        const response = await fetch(url, options);
+        return { status: response.status, response: await response.json() };
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+    const manualActivation = event => {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    };
+    for (const button of [...buttons, pair]) button.addEventListener('keydown', manualActivation);
+    for (const button of buttons) {
+      button.addEventListener('click', async () => {
+        if (busy || pairing) return;
+        busy = true;
+        update();
+        moveStatus.textContent = '正在发送…';
+        try {
+          const { status, response } = await post('/api/move', button.dataset.direction);
+          if (status === 202 && response.accepted === true) {
+            moveStatus.textContent = '设备已受理；未验证实际转动。';
+          } else if (status === 409) {
+            moveStatus.textContent = '设备目前不能转头，请检查状态后再试。';
+          } else if (status === 429) {
+            moveStatus.textContent = '操作太快，请稍等。';
+          } else {
+            moveStatus.textContent = '请求被拒绝，请重新打开手柄。';
+          }
+        } catch {
+          moveStatus.textContent = '未收到确认。请先检查鸭子的状态，不要连续重试。';
+        } finally {
+          await pause(800);
+          busy = false;
+          update();
+        }
+      });
+    }
+    pair.addEventListener('click', async () => {
+      if (busy || pairing || Date.now() < pairReadyAt) return;
+      busy = true;
+      pairReadyAt = Date.now() + 10500;
+      window.setTimeout(update, 10600);
+      update();
+      passkey.hidden = true;
+      passkey.textContent = '';
+      pairStatus.textContent = '正在生成…';
+      try {
+        const { status, response } = await post('/api/pairing');
+        if (status === 200 && typeof response.passkey === 'string' && /^[0-9]{6}$/.test(response.passkey)) {
+          pairing = true;
+          passkey.textContent = response.passkey;
+          passkey.hidden = false;
+          pairStatus.textContent = '请在两分钟内用原生 GATT 工具输入上面的六位码。超时后重新连接热点并刷新此页。';
+        } else if (status === 409 || status === 429) {
+          pairStatus.textContent = '暂时无法生成配对码，请稍后手动重试。';
+        } else {
+          pairStatus.textContent = '配对请求被拒绝，请重新打开手柄。';
+        }
+      } catch {
+        pairStatus.textContent = '未收到配对确认。网页不会自动重试。';
+      } finally {
+        busy = false;
+        update();
+      }
+    });
+    update();
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# FlashDuck Direct standalone layout for 16 MiB flash; NOT compatible with Voice/DuckClaw images.
+# The bootloader and table live outside this CSV; the table is at 0x8000.
+# Default NVS is writable runtime state (Wi-Fi/application state and NimBLE bonds).
+# duck_keys is separately provisioned: never write the provisioning image to nvs.
+# The single 8 MiB factory slot has no OTA slots, filesystem or coredump partition.
+# Upper flash is reserved, not automatically accessible to this firmware.
+# Name,    Type, SubType, Offset,  Size,     Flags
+nvs,       data, nvs,     0x9000,  0x6000,
+duck_keys, data, nvs,     0x10000, 0x6000,
+factory,   app,  factory, 0x20000, 0x800000,
