@@ -1,0 +1,38 @@
+{
+  "name": "loom-g-teacher-eink",
+  "version": "0.3.0",
+  "description": "A session-scoped e-paper terminal for Loom AILab in DSH Web.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./pad.bundle.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "build": "esbuild client.js --bundle --platform=browser --format=iife --target=es2020 --outfile=pad.bundle.js",
+    "test": "node --test *.test.mjs"
+  },
+  "files": [
+    "index.js",
+    "pad.bundle.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}
