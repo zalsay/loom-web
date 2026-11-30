@@ -1,0 +1,331 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index bf5a5f5..91e338f 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -30,6 +30,7 @@ set(SOURCES "audio/audio_codec.cc"
+             "display/screen/vk_page_repeat.cc"
+             "display/screen/boot_key_handler.cc"
+             "display/screen/home_screen/home_screen.cc"
++            "display/screen/home_screen/g_teacher_screen.cc"
+             "display/screen/home_screen/home_apps_slash.cc"
+             "display/screen/home_screen/home_card_style.cc"
+             "display/screen/home_screen/home_hero.cc"
+diff --git a/main/display/screen/home_screen/g_teacher_screen.cc b/main/display/screen/home_screen/g_teacher_screen.cc
+new file mode 100644
+index 0000000..274898d
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_screen.cc
+@@ -0,0 +1,198 @@
++#include "g_teacher_screen.h"
++
++#include <cstring>
++
++#include "assets/lang_config.h"
++#include "fontpack_lvgl.h"
++#include "screen_common.h"
++#include "vk_key_handler.h"
++
++namespace {
++const char* Local(const char* zh, const char* en) {
++    return std::strcmp(Lang::CODE, "en-US") == 0 ? en : zh;
++}
++
++enum class Page { Home, Menu, Duck, Projects, Next, Cards, Sample, Parents };
++struct View {
++    lv_obj_t* body;
++    int top;
++    lv_obj_t* direction = nullptr;
++    int side = 0;
++    int amount = 2;
++};
++
++void Show(View& view, Page page);
++
++template <Page Destination>
++void Go(lv_event_t* event) {
++    Show(*static_cast<View*>(lv_event_get_user_data(event)), Destination);
++}
++
++void Label(View& view, const char* text, int y) {
++    auto* label = lv_label_create(view.body);
++    lv_obj_set_width(label, LV_PCT(88));
++    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
++    lv_label_set_text(label, text);
++    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, view.top + y);
++}
++
++lv_obj_t* Button(View& view, const char* text, int width, int height,
++                 lv_align_t align, int x, int y, lv_event_cb_t click) {
++    auto* button = lv_button_create(view.body);
++    lv_obj_set_size(button, width, height);
++    lv_obj_align(button, align, x, y);
++    lv_obj_set_style_bg_color(button, lv_color_white(), 0);
++    lv_obj_set_style_border_color(button, lv_color_black(), 0);
++    lv_obj_set_style_border_width(button, 2, 0);
++    lv_obj_set_style_radius(button, 16, 0);
++    lv_obj_set_style_shadow_width(button, 0, 0);
++    lv_obj_set_style_pad_all(button, 6, 0);
++    lv_obj_set_style_text_color(button, lv_color_black(), 0);
++    auto* label = lv_label_create(button);
++    lv_obj_set_width(label, LV_PCT(100));
++    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
++    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
++    lv_obj_set_style_text_font(label, fontpack_lv_font_ui(), 0);
++    lv_label_set_text(label, text);
++    lv_obj_center(label);
++    if (click) lv_obj_add_event_cb(button, click, LV_EVENT_CLICKED, &view);
++    return button;
++}
++
++void Header(View& view, const char* title, const char* action = nullptr, lv_event_cb_t click = nullptr) {
++    auto* heading = lv_label_create(view.body);
++    lv_label_set_text(heading, title);
++    lv_obj_align(heading, LV_ALIGN_TOP_LEFT, 28, view.top + 37);
++    if (action) Button(view, action, 212, 60, LV_ALIGN_TOP_RIGHT, -28, view.top + 20, click);
++    auto* rule = lv_obj_create(view.body);
++    lv_obj_remove_style_all(rule);
++    lv_obj_clear_flag(rule, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(rule, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_set_size(rule, LV_PCT(88), 2);
++    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
++    lv_obj_set_style_bg_color(rule, lv_color_black(), 0);
++    lv_obj_align(rule, LV_ALIGN_TOP_MID, 0, view.top + 94);
++}
++
++void Tile(View& view, const char* text, int y, lv_event_cb_t click) {
++    Button(view, text, LV_PCT(88), 88, LV_ALIGN_TOP_MID, 0, view.top + y, click);
++}
++
++void Back(View& view, const char* text, lv_event_cb_t click) {
++    Button(view, text, LV_PCT(88), 68, LV_ALIGN_BOTTOM_MID, 0, -24, click);
++}
++
++void UpdateDirection(View& view) {
++    const char* directions[] = {Local("向左看", "Look left"), Local("稍向左", "Slightly left"),
++                                Local("回正", "Center"), Local("稍向右", "Slightly right"),
++                                Local("向右看", "Look right")};
++    lv_label_set_text(view.direction, directions[2 + view.side * view.amount]);
++}
++
++template <int Side, int Amount = 0>
++void Turn(lv_event_t* event) {
++    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
++    if constexpr (Amount == 0) view.side = Side;
++    else view.amount = Amount;
++    UpdateDirection(view);
++}
++
++void Duck(View& view) {
++    Header(view, Local("玩小鸭", "Play with the duck"));
++    Label(view, Local("练习模式 · 未连接小鸭", "Practice mode · No duck connected"), 128);
++    view.side = 0;
++    view.amount = 2;
++    view.direction = lv_label_create(view.body);
++    lv_obj_align(view.direction, LV_ALIGN_TOP_MID, 0, view.top + 197);
++    UpdateDirection(view);
++    constexpr int w = 140;
++    constexpr int h = 72;
++    const int top = view.top + 262;
++    Button(view, Local("大幅", "Wide turn"), w, h, LV_ALIGN_TOP_MID, 0, top, Turn<0, 2>);
++    Button(view, Local("向左看", "Look left"), w, h, LV_ALIGN_TOP_MID, -150, top + 82, Turn<-1>);
++    Button(view, Local("回正", "Center"), w, h, LV_ALIGN_TOP_MID, 0, top + 82, Turn<0>);
++    Button(view, Local("向右看", "Look right"), w, h, LV_ALIGN_TOP_MID, 150, top + 82, Turn<1>);
++    Button(view, Local("小幅", "Slight turn"), w, h, LV_ALIGN_TOP_MID, 0, top + 164, Turn<0, 1>);
++    Back(view, Local("返回菜单", "Back to menu"), Go<Page::Menu>);
++}
++
++void Show(View& view, Page page) {
++    lv_obj_clean(view.body);
++    view.direction = nullptr;
++    switch (page) {
++        case Page::Home: {
++            Header(view, GTeacherScreen::Name(), Local("菜单", "Menu"), Go<Page::Menu>);
++            // No recording or submission is attached before the voice integration is ready.
++            auto* talk = Button(view, Local("按住说话", "Hold to speak"), LV_PCT(88), 148,
++                                LV_ALIGN_TOP_MID, 0, view.top + 144, nullptr);
++            lv_obj_add_state(talk, LV_STATE_DISABLED);
++            Label(view, Local("语音暂不可用", "Voice unavailable"), 318);
++            Back(view, Local("返回桌面", "Back to desktop"), [](lv_event_t*) { ScreenRequestHome(); });
++            break;
++        }
++        case Page::Menu:
++            Header(view, Local("菜单", "Menu"), Local("家长设置", "Parent settings"), Go<Page::Parents>);
++            Tile(view, Local("玩小鸭", "Play with the duck"), 128, Go<Page::Duck>);
++            Tile(view, Local("我的项目", "My projects"), 234, Go<Page::Projects>);
++            Back(view, Local("返回首页", "Back to home"), Go<Page::Home>);
++            break;
++        case Page::Duck:
++            Duck(view);
++            break;
++        case Page::Projects:
++            Header(view, Local("我的项目", "My projects"));
++            Tile(view, Local("接着做", "Keep building"), 128, Go<Page::Next>);
++            Tile(view, Local("项目卡", "Project cards"), 234, Go<Page::Cards>);
++            Back(view, Local("返回菜单", "Back to menu"), Go<Page::Menu>);
++            break;
++        case Page::Next:
++            Header(view, Local("接着做", "Keep building"));
++            Label(view, Local("还没有回复。", "No replies yet."), 128);
++            Back(view, Local("返回我的项目", "Back to my projects"), Go<Page::Projects>);
++            break;
++        case Page::Cards:
++            Header(view, Local("项目卡", "Project cards"));
++            Label(view, Local("示例卡片", "Sample cards"), 128);
++            Tile(view, Local("纸桥", "Paper bridge"), 190, Go<Page::Sample>);
++            Back(view, Local("返回我的项目", "Back to my projects"), Go<Page::Projects>);
++            break;
++        case Page::Sample:
++            Header(view, Local("纸桥", "Paper bridge"));
++            Label(view, Local("把纸折成波浪形，搭在两本书中间。试着放上一枚硬币，看看纸桥会不会弯。",
++                              "Fold a sheet of paper into a zigzag and lay it across two books. Add a coin and see whether the bridge bends."), 128);
++            Back(view, Local("返回项目卡", "Back to project cards"), Go<Page::Cards>);
++            break;
++        case Page::Parents:
++            Header(view, Local("家长设置", "Parent settings"));
++            Label(view, Local("家长账号绑定状态", "Parent account binding"), 128);
++            Label(view, Local("暂时无法确认绑定状态。", "Binding could not be confirmed."), 192);
++            Back(view, Local("返回菜单", "Back to menu"), Go<Page::Menu>);
++            break;
++    }
++}
++}  // namespace
++
++const char* GTeacherScreen::Name() { return Local("G 老师", "G Teacher"); }
++
++lv_obj_t* GTeacherScreen::Create() {
++    auto* screen = lv_obj_create(nullptr);
++    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
++    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
++    lv_obj_set_style_text_color(screen, lv_color_black(), 0);
++    lv_obj_set_style_text_font(screen, fontpack_lv_font_ui(), 0);
++    lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
++    const auto status = ScreenCreateStatusBar(screen);
++    auto* body = lv_obj_create(screen);
++    lv_obj_remove_style_all(body);
++    lv_obj_clear_flag(body, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_set_size(body, LV_PCT(100), LV_PCT(100));
++    lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, 0);
++    auto* view = new View{body, status.height};
++    lv_obj_add_event_cb(screen, [](lv_event_t* event) {
++        delete static_cast<View*>(lv_event_get_user_data(event));
++    }, LV_EVENT_DELETE, view);
++    Show(*view, Page::Home);
++    VkKey_AttachScreen(screen, "g_teacher", VkKeyScreenDesc{GTeacherScreen::Create});
++    return screen;
++}
+diff --git a/main/display/screen/home_screen/g_teacher_screen.h b/main/display/screen/home_screen/g_teacher_screen.h
+new file mode 100644
+index 0000000..5dc7519
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_screen.h
+@@ -0,0 +1,8 @@
++#pragma once
++
++#include "lvgl.h"
++
++namespace GTeacherScreen {
++const char* Name();
++lv_obj_t* Create();
++}
+diff --git a/main/display/screen/home_screen/home_screen.cc b/main/display/screen/home_screen/home_screen.cc
+index 578bf1f..9038354 100644
+--- a/main/display/screen/home_screen/home_screen.cc
++++ b/main/display/screen/home_screen/home_screen.cc
+@@ -5,7 +5,10 @@
+ #include "home_apps_slash.h"
+ #include "home_card_style.h"
+ #include "home_screen/home_hero.h"
+-#include "assistant_screen/assistant_screen.h"
++#include "g_teacher_screen.h"
++#include "standby_screen/standby_screen.h"
++#include "ota_confirm_dialog/ota_confirm_dialog.h"
++#include "ota_upgrade_screen/ota_upgrade_screen.h"
+ #include "assets/lang_config.h"
+ #include "book_screen/book_screen.h"
+ #include "cloud_screen/cloud_screen.h"
+@@ -33,7 +36,6 @@ bool Home_gray_dither_ready = false;
+ 
+ 
+     const char *Home_AppNameTask() { return Lang::Strings::HOME_APP_TASK; }
+-    const char *Home_AppNameAssistant() { return Lang::Strings::HOME_APP_ASSISTANT; }
+     const char *Home_AppNameBook() { return Lang::Strings::HOME_APP_BOOK; }
+     const char *Home_AppNameWallpaper() { return Lang::Strings::HOME_APP_WALLPAPER; }
+     const char *Home_AppNameCloud() { return Lang::Strings::HOME_APP_CLOUD; }
+@@ -41,7 +43,7 @@ bool Home_gray_dither_ready = false;
+ 
+     extern const AppEntry kApps[] = {
+         {"A:ic_app_home_task.spng", Home_AppNameTask, TaskScreen::Create},
+-        {"A:ic_app_home_teacher.spng", Home_AppNameAssistant, AssistantScreen::Create},
++        {"A:ic_app_home_teacher.spng", GTeacherScreen::Name, GTeacherScreen::Create},
+         {"A:ic_app_home_book.spng", Home_AppNameBook, BookScreen::Create},
+         {"A:ic_app_home_wallpaper.spng", Home_AppNameWallpaper, WallpaperScreen::Create},
+         {"A:ic_app_home_cloud.spng", Home_AppNameCloud, CloudScreen::Create},
+@@ -52,7 +54,7 @@ bool Home_gray_dither_ready = false;
+     extern const AppEntry kSlashApps[] = {
+         {"A:ic_app_home_book.spng", Home_AppNameBook, BookScreen::Create},
+         {"A:ic_app_home_wallpaper.spng", Home_AppNameWallpaper, WallpaperScreen::Create},
+-        {"A:ic_app_home_teacher.spng", Home_AppNameAssistant, AssistantScreen::Create},
++        {"A:ic_app_home_teacher.spng", GTeacherScreen::Name, GTeacherScreen::Create},
+         {"A:ic_app_home_task.spng", Home_AppNameTask, TaskScreen::Create},
+         {"A:ic_app_home_cloud.spng", Home_AppNameCloud, CloudScreen::Create},
+         {"A:ic_app_home_setting.spng", Home_AppNameSettings, SettingsScreen::Create},
+@@ -206,11 +208,20 @@ int Home_PageCount()
+         return VkPageRepeatOnPressUp(key);
+     }
+ 
+-    // BOOT 长按快捷进百问（仍按住则 hold-through 聆听）；短按进待机改走电源键
++    // Button events are not LVGL callbacks. Drop late launches if Home is no longer visible.
++    static void OpenGTeacherFromHome(void *)
++    {
++        if (Home_scr && lv_screen_active() == Home_scr && !StandbyScreen::IsActive() &&
++            !OtaConfirmDialog::IsActive() && !OtaUpgradeScreen::IsActive()) {
++            ScreenNavigateTo(GTeacherScreen::Create);
++        }
++    }
++
+     bool Home_OnBootLongPress()
+     {
+-        ESP_LOGI(TAG, "boot long -> assistant (hold-through PTT if still pressed)");
+-        AssistantScreen::RequestOpen();
++        if (!ScreenLvAsyncUrgent(OpenGTeacherFromHome)) {
++            ScreenLvAsync(OpenGTeacherFromHome);
++        }
+         return true;
+     }
+ 
+diff --git a/main/display/screen/home_screen/home_screen_priv.h b/main/display/screen/home_screen/home_screen_priv.h
+index c52b3a8..a2b9285 100644
+--- a/main/display/screen/home_screen/home_screen_priv.h
++++ b/main/display/screen/home_screen/home_screen_priv.h
+@@ -80,8 +80,6 @@ const lv_image_dsc_t* Home_GrayDitherImg();
+ void Home_ApplyCardStyle(lv_obj_t* cell, int style);
+ /** @brief 应用名：清单 */
+ const char* Home_AppNameTask();
+-/** @brief 应用名：百问 */
+-const char* Home_AppNameAssistant();
+ /** @brief 应用名：书库 */
+ const char* Home_AppNameBook();
+ /** @brief 应用名：壁纸 */
+diff --git a/main/display/screen/home_screen/home_screen_ui.h b/main/display/screen/home_screen/home_screen_ui.h
+index 3a19ed4..1d03c1b 100644
+--- a/main/display/screen/home_screen/home_screen_ui.h
++++ b/main/display/screen/home_screen/home_screen_ui.h
+@@ -4,7 +4,7 @@
+ 
+ /** @brief 盖板键短按翻应用页 */
+ bool Home_OnVkKey(const char* key);
+-/** @brief BOOT 长按快捷进百问 */
++/** @brief BOOT 长按快捷进 G 老师（不录音） */
+ bool Home_OnBootLongPress();
+ /** @brief 应用页连翻步进 */
+ bool HomePageRepeatStep(int page_delta);
+@@ -34,8 +34,6 @@ int Home_PageCount();
+ const lv_image_dsc_t* Home_GrayDitherImg();
+ /** @brief 应用名：清单 */
+ const char* Home_AppNameTask();
+-/** @brief 应用名：百问 */
+-const char* Home_AppNameAssistant();
+ /** @brief 应用名：书库 */
+ const char* Home_AppNameBook();
+ /** @brief 应用名：壁纸 */

@@ -1,0 +1,417 @@
+#include "g_teacher_screen.h"
+#include "g_teacher_pairing.h"
+#include "g_teacher_voice.h"
+#include "vk_key_handler.h"
+#include "screen_common.h"
+#include "assets/lang_config.h"
+#include "boot_key_handler.h"
+#include "ota_confirm_dialog/ota_confirm_dialog.h"
+#include "ota_upgrade_screen/ota_upgrade_screen.h"
+#include "standby_screen/standby_screen.h"
+
+#include <cassert>
+#include <cstring>
+#include <deque>
+#include <iostream>
+#include <utility>
+
+namespace Lang { const char* CODE = "zh-CN"; }
+namespace {
+namespace Voice = GTeacherVoice;
+namespace Pair = GTeacherPairing;
+int pairing_open_calls = 0;
+int pairing_start_calls = 0;
+int pairing_close_calls = 0;
+bool pairing_open = false;
+bool pairing_started = false;
+Pair::Snapshot pair_snapshot{Pair::Status::Idle, 0, {}, 0};
+int home_requests = 0;
+int attach_count = 0;
+int cancel_calls = 0;
+int poll_calls = 0;
+int begin_calls = 0;
+uint32_t held = 0;
+bool standby = false;
+bool ota_confirm = false;
+bool ota_upgrade = false;
+bool accept_async = true;
+Voice::Snapshot snapshot;
+VkKeyScreenDesc keys;
+std::deque<std::pair<void (*)(void*), void*>> urgent;
+
+void Tick() {
+    assert(stub_timers.size() == 1 && stub_timers.front()->period_ms > 0);
+    auto* timer = stub_timers.front();
+    timer->callback(timer);
+}
+
+void RunUrgent() {
+    assert(urgent.size() == 1);
+    const auto [cb, data] = urgent.front();
+    urgent.pop_front();
+    cb(data);
+}
+
+lv_obj_t* Find(lv_obj_t* obj, const char* title, bool actionable = false) {
+    if (obj->flags & LV_OBJ_FLAG_HIDDEN) return nullptr;
+    if (obj->text == title && (!actionable || (obj->parent && stub_has_event(obj->parent, LV_EVENT_CLICKED)))) return obj;
+    for (auto* child : obj->children) {
+        if (auto* match = Find(child, title, actionable)) return match;
+    }
+    return nullptr;
+}
+
+void Has(lv_obj_t* screen, const char* title) { assert(Find(screen, title)); }
+
+void Click(lv_obj_t* screen, const char* title) {
+    auto* label = Find(screen, title, true);
+    assert(label);
+    auto* button = label->parent;
+    assert(!button->disabled);
+    stub_send_event(button, LV_EVENT_CLICKED);
+}
+
+size_t Actions(const lv_obj_t* obj) {
+    if (obj->flags & LV_OBJ_FLAG_HIDDEN) return 0;
+    size_t count = stub_has_event(obj, LV_EVENT_CLICKED);
+    for (auto* child : obj->children) count += Actions(child);
+    return count;
+}
+
+void Exercise(bool english) {
+    auto t = [english](const char* zh, const char* en) { return english ? en : zh; };
+    Lang::CODE = t("zh-CN", "en-US");
+    const char* menu = t("菜单", "Menu");
+    const char* parents = t("家长设置", "Parent settings");
+    const char* projects = t("我的项目", "My projects");
+    const char* next = t("接着做", "Keep building");
+    const char* cards = t("项目卡", "Project cards");
+    const char* duck = t("玩小鸭", "Play with the duck");
+    const char* back_menu = t("返回菜单", "Back to menu");
+    const char* back_projects = t("返回我的项目", "Back to my projects");
+
+    auto* screen = GTeacherScreen::Create();
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    Has(screen, t("G 老师", "G Teacher"));
+    Has(screen, t("长按实体 AI 键，松手后发送。", "Hold the physical AI button; release to send."));
+    const char* prompt = t("按住 AI 键说话", "Hold AI to speak");
+    Has(screen, prompt);
+    assert(!Find(screen, prompt, true));  // Physical key only, no clickable fake mic.
+
+    const auto cancelled = cancel_calls;
+    Click(screen, menu);
+    assert(cancel_calls == cancelled + 1);
+    assert(Actions(screen) == 4); // Two tiles, Parent settings and Back.
+    assert(!Find(screen, t("找队友", "Find teammates")));
+    auto* settings = Find(screen, parents, true);
+    assert(settings && settings->parent->align == LV_ALIGN_TOP_RIGHT);
+    const auto opens = pairing_open_calls;
+    const auto starts = pairing_start_calls;
+    const auto closes = pairing_close_calls;
+    Click(screen, parents);
+    assert(pairing_open_calls == opens + 1 && pairing_start_calls == starts);
+    assert(Actions(screen) == 1); // Only Back until binding status is known.
+    Has(screen, t("正在查询绑定状态…", "Checking binding status…"));
+    assert(!Find(screen, t("尚未绑定家长账号。", "No parent account is bound.")));
+    pair_snapshot.status = Pair::Status::Unbound;
+    Tick();
+    Has(screen, t("尚未绑定家长账号。", "No parent account is bound."));
+    Has(screen, t("绑定后，语音用量计入绑定账号。", "Voice usage is billed to the linked account."));
+    assert(Actions(screen) == 2);
+    Click(screen, t("获取绑定码", "Get binding code"));
+    assert(pairing_start_calls == starts + 1);
+    Has(screen, t("正在获取绑定码…", "Getting a binding code…"));
+    pair_snapshot = {Pair::Status::Pending, 7, "0042", 180};
+    Tick();
+    Has(screen, "0042");
+    Has(screen, t("180 秒后自动换码", "New code in 180 sec"));
+    Has(screen, t("网页「我的设备」中，\n把下方数字填入「赛博鸭绑定码」。",
+                  "Open My Devices (我的设备).\nEnter this code under 赛博鸭绑定码."));
+    Click(screen, back_menu);
+    assert(pairing_close_calls == closes + 1 && !pairing_open && !Find(screen, "0042"));
+
+    Click(screen, projects);
+    assert(Actions(screen) == 3); // No share, storage or phone-photo actions.
+    Click(screen, next);
+    Has(screen, t("还没有回复。", "No replies yet."));
+    Click(screen, back_projects);
+    Click(screen, cards);
+    Has(screen, t("示例卡片", "Sample cards"));
+    Click(screen, t("纸桥", "Paper bridge"));
+    assert(Actions(screen) == 1);
+    Click(screen, t("返回项目卡", "Back to project cards"));
+    Has(screen, t("示例卡片", "Sample cards"));
+    Click(screen, back_projects);
+    Click(screen, back_menu);
+
+    Click(screen, duck);
+    assert(Actions(screen) == 6);
+    Has(screen, t("练习模式 · 未连接小鸭", "Practice mode · No duck connected"));
+    Click(screen, t("向左看", "Look left"));
+    Click(screen, t("小幅", "Slight turn"));
+    Has(screen, t("稍向左", "Slightly left"));
+    Click(screen, t("向右看", "Look right"));
+    Has(screen, t("稍向右", "Slightly right"));
+    Click(screen, t("大幅", "Wide turn"));
+    assert(!Find(screen, t("稍向右", "Slightly right")));
+    Click(screen, t("回正", "Center"));
+    Click(screen, back_menu);
+    Click(screen, t("返回首页", "Back to home"));
+    Has(screen, prompt);
+    Click(screen, t("返回桌面", "Back to desktop"));
+    assert(home_requests == attach_count && stub_timers.empty());
+    destroy(screen);
+}
+
+void PairingLifecycle() {
+    Lang::CODE = "en-US";
+    auto* screen = GTeacherScreen::Create();
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    const auto opens = pairing_open_calls;
+    const auto starts = pairing_start_calls;
+    const auto closes = pairing_close_calls;
+    const auto begins = begin_calls;
+    Click(screen, "Menu");
+    held = 30;
+    assert(keys.on_boot_long_press()); // Queued before entering pairing.
+    Click(screen, "Parent settings");
+    assert(pairing_open_calls == opens + 1 && !pairing_started && pairing_start_calls == starts);
+    RunUrgent();
+    assert(begin_calls == begins);
+    held = 31;
+    assert(keys.on_boot_long_press()); // Consumed in pairing; no work queued.
+    GTeacherScreen::StartHeld(held);    // Direct LVGL path is blocked too.
+    assert(urgent.empty() && begin_calls == begins);
+
+    pair_snapshot.status = Pair::Status::Offline;
+    Tick();
+    Has(screen, "Device offline. Connect to Wi-Fi first.");
+    Click(screen, "Check binding again");
+    assert(pairing_open_calls == opens + 2 && pairing_start_calls == starts);
+    pair_snapshot.status = Pair::Status::Unbound;
+    Tick();
+    Click(screen, "Get binding code");
+    assert(pairing_start_calls == starts + 1);
+    pair_snapshot.status = Pair::Status::Unavailable;
+    Tick();
+    Click(screen, "Try again for a code");
+    assert(pairing_start_calls == starts + 2);
+    pair_snapshot.status = Pair::Status::RateLimited;
+    Tick();
+    Has(screen, "Too many attempts. Please wait.");
+    assert(Actions(screen) == 1);
+    pair_snapshot = {Pair::Status::Pending, 42, "0007", 180};
+    Tick();
+    auto* digits = Find(screen, "0007");
+    auto* countdown = Find(screen, "New code in 180 sec");
+    assert(digits && countdown);
+    const auto digit_writes = digits->text_writes;
+    const auto countdown_writes = countdown->text_writes;
+    Tick();
+    assert(digits->text_writes == digit_writes && countdown->text_writes == countdown_writes);
+    // Read may update TTL or hide an expired code without incrementing revision.
+    pair_snapshot.remaining_seconds = 179;
+    Tick();
+    Has(screen, "New code in 179 sec");
+    assert(digits->text_writes == digit_writes && countdown->text_writes == countdown_writes + 1);
+    pair_snapshot.remaining_seconds = 0;
+    Tick();
+    assert(!Find(screen, "0007") && !Find(screen, "New code in 179 sec"));
+    pair_snapshot.status = Pair::Status::Checking;
+    Tick();
+    Has(screen, "Getting a binding code…");
+    pair_snapshot = {Pair::Status::Pending, 42, "0108", 180};
+    Tick();
+    Has(screen, "0108");
+    pair_snapshot.status = Pair::Status::Bound;
+    Tick();
+    Has(screen, "A parent account is bound.");
+    assert(Actions(screen) == 1 && !Find(screen, "0108"));
+
+    // Obscuring an active code closes it. Returning only re-checks status.
+    pair_snapshot = {Pair::Status::Pending, 43, "0924", 180};
+    Tick();
+    Has(screen, "0924");
+    for (bool* obscures : {&standby, &ota_confirm, &ota_upgrade}) {
+        *obscures = true;
+        const auto before_close = pairing_close_calls;
+        Tick();
+        Tick();
+        assert(pairing_close_calls == before_close + 1 && !pairing_open && !Find(screen, "0924"));
+        *obscures = false;
+        Tick();
+        assert(pairing_open && !pairing_started && pairing_start_calls == starts + 2);
+        Has(screen, "Checking binding status…");
+    }
+    assert(pairing_close_calls == closes + 3);
+    pair_snapshot.status = Pair::Status::Unbound;
+    Tick();
+    Click(screen, "Get binding code");
+    pair_snapshot = {Pair::Status::Pending, 44, "0124", 180};
+    Tick();
+    Has(screen, "0124");
+    // A power/OTA callback may open and close the overlay between LVGL ticks.
+    Pair::Close();
+    Tick();
+    assert(!Find(screen, "0124") && pairing_open && !pairing_started);
+    Has(screen, "Checking binding status…");
+    assert(pairing_start_calls == starts + 3);
+    assert(!keys.on_key("vk_home"));
+    Tick();
+    assert(pairing_close_calls == closes + 5 && !pairing_open);
+    stub_send_event(screen, LV_EVENT_SCREEN_UNLOAD_START);
+    assert(pairing_close_calls == closes + 5 && stub_timers.empty());
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    Tick();
+    assert(pairing_open && !pairing_started);
+    destroy(screen);
+    assert(pairing_close_calls == closes + 6 && !pairing_open && stub_timers.empty());
+    assert(begin_calls == begins && urgent.empty());
+}
+
+void VoiceLifecycle() {
+    Lang::CODE = "en-US";
+    auto* screen = GTeacherScreen::Create();
+    assert(stub_timers.empty());
+    held = 10;
+    GTeacherScreen::StartHeld(held);
+    assert(begin_calls == 0);  // Not loaded yet.
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    Tick();
+    assert(poll_calls == 1);
+
+    assert(keys.on_boot_long_press());
+    held = 0;
+    RunUrgent();
+    assert(begin_calls == 0);  // Released before display callback.
+
+    held = 11;
+    accept_async = false;
+    assert(keys.on_boot_long_press());
+    assert(urgent.empty() && begin_calls == 0);
+    accept_async = true;
+    Click(screen, "Menu");
+    Tick();
+    assert(poll_calls == 1); // Timer still exists, but only the voice homepage polls.
+    assert(keys.on_boot_long_press());
+    RunUrgent();
+    Has(screen, "Hold AI to speak");
+    Has(screen, "Opening microphone…");
+    assert(begin_calls == 1); // Accepted press navigates to voice from a subpage.
+
+    snapshot.status = Voice::Status::Playing;
+    ++snapshot.revision;
+    std::strcpy(snapshot.transcript, "paper bridge");
+    for (bool* obscures : {&standby, &ota_confirm, &ota_upgrade}) {
+        *obscures = true;
+        Tick();
+        assert(keys.on_boot_long_press());
+        RunUrgent();
+        assert(poll_calls == 1 && begin_calls == 1);
+        assert(!Find(screen, "paper bridge"));
+        *obscures = false;
+    }
+    Tick();
+    Has(screen, "Playing the reply…");
+    Has(screen, "paper bridge");
+
+    held = 12;
+    assert(keys.on_boot_long_press());
+    assert(!keys.on_key("vk_home")); // Factory still handles navigation.
+    const auto after_home = cancel_calls;
+    Tick();
+    assert(poll_calls == 2);
+    stub_send_event(screen, LV_EVENT_SCREEN_UNLOAD_START);
+    assert(stub_timers.empty() && cancel_calls == after_home + 1);
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    RunUrgent();
+    assert(begin_calls == 1);  // Callback from the last epoch cannot restart voice.
+    Tick();
+    assert(poll_calls == 3 && !Find(screen, "paper bridge"));
+    const std::pair<Voice::Status, const char*> binding_messages[] = {
+        {Voice::Status::NotBound, "Bind this device in Menu > Parent settings first."},
+        {Voice::Status::BindingUnavailable, "Binding could not be confirmed. Try again shortly."},
+        {Voice::Status::QuotaLimited, "Balance or voice usage limit reached. Ask a parent to check."},
+        {Voice::Status::Offline, "Connect to Wi-Fi, then hold the AI button again."},
+    };
+    for (const auto& [status, message] : binding_messages) {
+        snapshot.status = status;
+        ++snapshot.revision;
+        Tick();
+        Has(screen, message);
+    }
+    destroy(screen);  // Active deletion is also a cleanup boundary.
+    assert(stub_timers.empty() && urgent.empty() && cancel_calls == after_home + 2);
+}
+}  // namespace
+
+void ScreenRequestHome() { ++home_requests; }
+bool ScreenLvAsyncUrgent(void (*cb)(void*), void* data) {
+    if (!accept_async) return false;
+    urgent.emplace_back(cb, data);
+    return true;
+}
+uint32_t BootKey_GetHoldId() { return held; }
+bool StandbyScreen::IsActive() { return standby; }
+bool OtaConfirmDialog::IsActive() { return ota_confirm; }
+bool OtaUpgradeScreen::IsActive() { return ota_upgrade; }
+
+void Pair::Open() {
+    ++pairing_open_calls;
+    assert(!pairing_started);
+    pairing_open = true;
+    pair_snapshot = {Status::Checking, pair_snapshot.revision + 1, {}, 0};
+}
+void Pair::Start() {
+    ++pairing_start_calls;
+    assert(pairing_open);
+    pairing_started = true;
+    pair_snapshot = {Status::Checking, pair_snapshot.revision + 1, {}, 0};
+}
+void Pair::Close() {
+    ++pairing_close_calls;
+    assert(pairing_open);
+    pairing_open = false;
+    pairing_started = false;
+    pair_snapshot = {Status::Idle, pair_snapshot.revision + 1, {}, 0};
+}
+Pair::Snapshot Pair::Read() { return pair_snapshot; }
+
+void Voice::Begin(uint32_t hold) {
+    assert(hold && hold == held);
+    ++begin_calls;
+    snapshot.status = Status::Starting;
+    ++snapshot.revision;
+}
+void Voice::Poll() { ++poll_calls; }
+Voice::Snapshot Voice::Read() { return snapshot; }
+void Voice::Cancel() {
+    ++cancel_calls;
+    snapshot.status = Status::Idle;
+    ++snapshot.revision;
+    snapshot.transcript[0] = '\0';
+}
+EpdStatusBar ScreenCreateStatusBar(lv_obj_t*) {
+    EpdStatusBar bar{};
+    bar.height = 41;
+    return bar;
+}
+void VkKey_AttachScreen(lv_obj_t* screen, const char* id, const VkKeyScreenDesc& desc) {
+    assert(screen->parent == nullptr && !std::strcmp(id, "g_teacher"));
+    assert(desc.factory == GTeacherScreen::Create);
+    assert(desc.on_key && desc.on_key_long_press && !desc.on_key_press_up);
+    assert(desc.on_boot_long_press && !desc.on_boot_press_down && !desc.on_boot_press_up && !desc.on_boot_click);
+    keys = desc;
+    ++attach_count;
+}
+
+int main() {
+    Exercise(false);
+    Exercise(true);
+    assert(attach_count == 2 && home_requests == 2);
+    std::cout << "PASS: G Teacher page navigation and binding flow (Chinese and English)\n";
+    PairingLifecycle();
+    std::cout << "PASS: explicit pairing, expiry and rotation, no redraw on idle, AI suppression and teardown\n";
+    VoiceLifecycle();
+    std::cout << "PASS: physical AI key, voice status, overlay guards, HOME, unload and teardown\n";
+}
