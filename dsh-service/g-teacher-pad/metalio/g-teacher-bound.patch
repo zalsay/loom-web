@@ -1,0 +1,4034 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index bf5a5f5..a5286e6 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -30,6 +30,11 @@ set(SOURCES "audio/audio_codec.cc"
+             "display/screen/vk_page_repeat.cc"
+             "display/screen/boot_key_handler.cc"
+             "display/screen/home_screen/home_screen.cc"
++            "display/screen/home_screen/g_teacher_screen.cc"
++            "display/screen/home_screen/g_teacher_voice.cc"
++            "display/screen/home_screen/g_teacher_dr01.cc"
++            "display/screen/home_screen/g_teacher_pairing.cc"
++            "display/screen/home_screen/g_teacher_pairing_wire.cc"
+             "display/screen/home_screen/home_apps_slash.cc"
+             "display/screen/home_screen/home_card_style.cc"
+             "display/screen/home_screen/home_hero.cc"
+diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
+index 210f7bc..5a664f6 100644
+--- a/main/audio/audio_service.cc
++++ b/main/audio/audio_service.cc
+@@ -1,6 +1,7 @@
+ #include "audio_service.h"
+ #include <esp_log.h>
+ #include <esp_heap_caps.h>
++#include <algorithm>
+ #include <cstring>
+ 
+ #include <freertos/FreeRTOS.h>
+@@ -15,6 +16,17 @@
+ 
+ #define TAG "AudioService"
+ 
++namespace {
++constexpr EventBits_t kLocalCaptureEvent = 1 << 4;
++constexpr EventBits_t kFactoryInputEvents = AS_EVENT_AUDIO_TESTING_RUNNING |
++    AS_EVENT_WAKE_WORD_RUNNING | AS_EVENT_AUDIO_PROCESSOR_RUNNING;
++constexpr int kLocalInputChunk = AudioService::kLocalCaptureRate / 50;   // 20 ms
++// SILK resampling requires at least one fixed-rate block; pad only the tail.
++constexpr int kLocalOutputChunk = AudioService::kLocalPlaybackRate / 100; // 10 ms
++constexpr size_t kLocalCaptureMaxSamples =
++    AudioService::kLocalCaptureRate * AudioService::kLocalCaptureMaxSeconds;
++constexpr uint32_t kPsrCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
++}
+ 
+ AudioService::AudioService() {
+     event_group_ = xEventGroupCreate();
+@@ -210,8 +222,11 @@ void AudioService::Stop() {
+     if (service_stopped_) {
+         return;
+     }
+-    esp_timer_stop(audio_power_timer_);
+-    service_stopped_ = true;
++    {
++        std::lock_guard<std::mutex> lock(audio_power_mutex_);
++        service_stopped_ = true;
++        esp_timer_stop(audio_power_timer_);
++    }
+     if (audio_processor_ != nullptr) {
+         audio_processor_->Stop();
+     }
+@@ -221,6 +236,7 @@ void AudioService::Stop() {
+ 
+     {
+         std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        CancelLocalPcmLocked();
+         audio_encode_queue_.clear();
+         audio_decode_queue_.clear();
+         audio_playback_queue_.clear();
+@@ -253,22 +269,232 @@ void AudioService::Stop() {
+     }
+ }
+ 
++void AudioService::PsrFree::operator()(int16_t* data) const {
++    heap_caps_free(data);
++}
++
++bool AudioService::CanStartLocalPcmLocked() const {
++    return !service_stopped_ && factory_mode_changes_ == 0 &&
++        !(xEventGroupGetBits(event_group_) & kFactoryInputEvents) &&
++        !audio_read_in_flight_ && !audio_write_in_flight_ && !factory_decode_in_flight_ &&
++        audio_encode_queue_.empty() && audio_testing_queue_.empty() &&
++        audio_decode_queue_.empty() && audio_playback_queue_.empty() &&
++        local_capture_state_ != LocalCaptureState::Recording && !local_reply_;
++}
++
++AudioService::LocalPcmResult AudioService::BeginLocalCapture(LocalIsHeld is_held, void* context) {
++    uint32_t epoch;
++    {
++        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
++            return LocalPcmResult::Busy;
++        }
++        epoch = local_capture_epoch_;
++    }
++    LocalPcm pcm(static_cast<int16_t*>(heap_caps_malloc(kLocalCaptureMaxSamples * sizeof(int16_t), kPsrCaps)));
++    if (!pcm) {
++        return LocalPcmResult::NoMemory;
++    }
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (epoch != local_capture_epoch_) {
++        return LocalPcmResult::Cancelled;
++    }
++    if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
++        return LocalPcmResult::Busy;
++    }
++    if (codec_->input_sample_rate() <= 0 || codec_->input_channels() < 1 || codec_->input_channels() > 2) {
++        return LocalPcmResult::Invalid;
++    }
++    ++local_capture_epoch_;
++    local_capture_ = {std::move(pcm), 0};
++    local_is_held_ = is_held;
++    local_hold_context_ = context;
++    // RX can stay enabled while idle. Discard the codec's DMA ring plus a
++    // frame so a new press never returns stale samples from a previous use.
++    local_capture_discard_ = (AUDIO_CODEC_DMA_DESC_NUM * AUDIO_CODEC_DMA_FRAME_NUM *
++        kLocalCaptureRate + codec_->input_sample_rate() - 1) / codec_->input_sample_rate() + kLocalInputChunk;
++    local_capture_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(kLocalCaptureMaxSeconds);
++    local_capture_state_ = LocalCaptureState::Recording;
++    xEventGroupSetBits(event_group_, kLocalCaptureEvent);
++    return LocalPcmResult::Ok;
++}
++
++void AudioService::FinishLocalCaptureLocked(LocalCaptureState state) {
++    ++local_capture_epoch_;
++    local_is_held_ = nullptr;
++    local_hold_context_ = nullptr;
++    if (state != LocalCaptureState::Ready || local_capture_.samples == 0) {
++        local_capture_ = {};
++        if (state == LocalCaptureState::Ready) {
++            state = LocalCaptureState::Idle;
++        }
++    }
++    local_capture_state_ = state;
++    xEventGroupClearBits(event_group_, kLocalCaptureEvent);
++}
++
++void AudioService::StopLocalCapture() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (local_capture_state_ == LocalCaptureState::Recording) {
++        FinishLocalCaptureLocked(LocalCaptureState::Ready);
++    } else {
++        // Also invalidate a BeginLocalCapture allocating outside this lock.
++        ++local_capture_epoch_;
++    }
++}
++
++bool AudioService::IsLocalCapturing() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    return local_capture_state_ == LocalCaptureState::Recording;
++}
++
++AudioService::LocalPcmResult AudioService::TakeLocalCapture(LocalCapture& capture) {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    switch (local_capture_state_) {
++        case LocalCaptureState::Recording:
++            return LocalPcmResult::Busy;
++        case LocalCaptureState::Ready:
++            capture = std::move(local_capture_);
++            local_capture_ = {};
++            local_capture_state_ = LocalCaptureState::Idle;
++            return LocalPcmResult::Ok;
++        case LocalCaptureState::Cancelled:
++            return LocalPcmResult::Cancelled;
++        default:
++            return LocalPcmResult::Empty;
++    }
++}
++
++bool AudioService::CheckLocalHoldingLocked() {
++    if (local_capture_state_ != LocalCaptureState::Recording) {
++        return false;
++    }
++    if (std::chrono::steady_clock::now() >= local_capture_deadline_ ||
++        (local_is_held_ && !local_is_held_(local_hold_context_))) {
++        FinishLocalCaptureLocked(LocalCaptureState::Ready);
++        return false;
++    }
++    return true;
++}
++
++AudioService::LocalPcmResult AudioService::PlayLocalPcm(const uint8_t* pcm16le, size_t bytes) {
++    if (pcm16le == nullptr || bytes == 0 || bytes > kLocalPlaybackMaxBytes || (bytes & 1)) {
++        return LocalPcmResult::Invalid;
++    }
++    uint32_t epoch;
++    {
++        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
++            return LocalPcmResult::Busy;
++        }
++        // The SILK downsampler accepts 24 kHz input and these native rates.
++        const int rate = codec_->output_sample_rate();
++        if (codec_->output_channels() != 1 || (rate != 8000 && rate != 12000 && rate != 16000 && rate != 24000)) {
++            return LocalPcmResult::Invalid;
++        }
++        epoch = local_reply_epoch_;
++    }
++    LocalPcm copy(static_cast<int16_t*>(heap_caps_malloc(bytes, kPsrCaps)));
++    if (!copy) {
++        return LocalPcmResult::NoMemory;
++    }
++    for (size_t i = 0; i < bytes / 2; ++i) {
++        const int word = pcm16le[2 * i] | (int(pcm16le[2 * i + 1]) << 8);
++        copy[i] = static_cast<int16_t>(word < 0x8000 ? word : word - 0x10000);
++    }
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (epoch != local_reply_epoch_) {
++        return LocalPcmResult::Cancelled;
++    }
++    if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
++        return LocalPcmResult::Busy;
++    }
++    ++local_reply_epoch_;
++    local_reply_ = std::move(copy);
++    local_reply_samples_ = bytes / 2;
++    local_reply_offset_ = 0;
++    audio_queue_cv_.notify_all();
++    return LocalPcmResult::Ok;
++}
++
++bool AudioService::IsLocalPlaying() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    return local_reply_ != nullptr || local_write_in_flight_;
++}
++
++void AudioService::CancelLocalPcmLocked() {
++    FinishLocalCaptureLocked(LocalCaptureState::Cancelled);
++    ++local_reply_epoch_;
++    local_reply_.reset();
++    local_reply_samples_ = local_reply_offset_ = 0;
++    audio_queue_cv_.notify_all();
++}
++
++void AudioService::CancelLocalPcm() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    CancelLocalPcmLocked();
++}
++
++void AudioService::BeginFactoryMode() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    ++factory_mode_changes_;
++    CancelLocalPcmLocked();
++}
++
++void AudioService::FinishFactoryMode(EventBits_t bits) {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (bits) {
++        xEventGroupSetBits(event_group_, bits);
++    }
++    --factory_mode_changes_;
++}
++
+ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples) {
++    {
++        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        if (service_stopped_ || audio_read_in_flight_ ||
++            local_capture_state_ == LocalCaptureState::Recording || local_reply_) {
++            return false;
++        }
++        audio_read_in_flight_ = true;
++    }
++    const bool ok = ReadAudioDataImpl(data, sample_rate, samples, true);
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    audio_read_in_flight_ = false;
++    return ok;
++}
++
++bool AudioService::ReadAudioDataImpl(std::vector<int16_t>& data, int sample_rate, int samples, bool feed_debugger) {
+     if (codec_ == nullptr) {
+         ESP_LOGE(TAG, "ReadAudioData: codec not initialized");
+         return false;
+     }
+-    if (!codec_->input_enabled()) {
+-        esp_timer_stop(audio_power_timer_);
+-        esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
+-        codec_->EnableInput(true);
+-    }
+-
+-    if (codec_->input_sample_rate() != sample_rate) {
+-        data.resize(samples * codec_->input_sample_rate() / sample_rate * codec_->input_channels());
+-        if (!codec_->InputData(data)) {
++    const auto native_rate = codec_->input_sample_rate();
++    data.resize(samples * native_rate / sample_rate * codec_->input_channels());
++    {
++        std::lock_guard<std::mutex> lock(audio_power_mutex_);
++        if (service_stopped_) {
+             return false;
+         }
++        if (!codec_->input_enabled()) {
++            esp_timer_stop(audio_power_timer_);
++            esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
++            codec_->EnableInput(true);
++        }
++        input_io_active_ = true;
++    }
++    const bool read_ok = codec_->InputData(data);
++    {
++        std::lock_guard<std::mutex> lock(audio_power_mutex_);
++        input_io_active_ = false;
++        if (read_ok) {
++            last_input_time_ = std::chrono::steady_clock::now();
++        }
++    }
++    if (!read_ok) {
++        return false;
++    }
++    if (native_rate != sample_rate) {
+         if (codec_->input_channels() == 2) {
+             auto mic_channel = std::vector<int16_t>(data.size() / 2);
+             auto reference_channel = std::vector<int16_t>(data.size() / 2);
+@@ -290,39 +516,72 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
+             input_resampler_.Process(data.data(), data.size(), resampled.data());
+             data = std::move(resampled);
+         }
+-    } else {
+-        data.resize(samples * codec_->input_channels());
+-        if (!codec_->InputData(data)) {
+-            return false;
+-        }
+     }
+-
+-    /* Update the last input time */
+-    last_input_time_ = std::chrono::steady_clock::now();
+     debug_statistics_.input_count++;
+ 
+ #if CONFIG_USE_AUDIO_DEBUGGER
+-    // 音频调试：发送原始音频数据
+-    if (audio_debugger_ == nullptr) {
+-        audio_debugger_ = std::make_unique<AudioDebugger>();
++    // Local PCM never enters the factory debugger (which can send raw audio).
++    if (feed_debugger) {
++        if (audio_debugger_ == nullptr) {
++            audio_debugger_ = std::make_unique<AudioDebugger>();
++        }
++        audio_debugger_->Feed(data);
+     }
+-    audio_debugger_->Feed(data);
++#else
++    (void)feed_debugger;
+ #endif
+ 
+     return true;
+ }
+ 
++void AudioService::CaptureLocalChunk(std::vector<int16_t>& data) {
++    uint32_t epoch;
++    {
++        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        if (!CheckLocalHoldingLocked()) {
++            return;
++        }
++        audio_read_in_flight_ = true;
++        epoch = local_capture_epoch_;
++    }
++    const bool valid = ReadAudioDataImpl(data, kLocalCaptureRate, kLocalInputChunk, false);
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    audio_read_in_flight_ = false;
++    if (epoch != local_capture_epoch_ || !CheckLocalHoldingLocked()) {
++        return;
++    }
++    if (!valid) {
++        FinishLocalCaptureLocked(LocalCaptureState::Cancelled);
++        return;
++    }
++    const size_t channels = codec_->input_channels();
++    const size_t frames = data.size() / channels;
++    const size_t discard = std::min(frames, local_capture_discard_);
++    local_capture_discard_ -= discard;
++    const size_t count = std::min(frames - discard, kLocalCaptureMaxSamples - local_capture_.samples);
++    for (size_t i = 0; i < count; ++i) {
++        local_capture_.pcm[local_capture_.samples + i] = data[(discard + i) * channels];
++    }
++    local_capture_.samples += count;
++    if (local_capture_.samples == kLocalCaptureMaxSamples) {
++        FinishLocalCaptureLocked(LocalCaptureState::Ready);
++    }
++}
++
+ void AudioService::AudioInputTask() {
++    std::vector<int16_t> local_frame;
+     while (true) {
+-        EventBits_t bits = xEventGroupWaitBits(event_group_, AS_EVENT_AUDIO_TESTING_RUNNING |
+-            AS_EVENT_WAKE_WORD_RUNNING | AS_EVENT_AUDIO_PROCESSOR_RUNNING,
++        EventBits_t bits = xEventGroupWaitBits(event_group_, kFactoryInputEvents | kLocalCaptureEvent,
+             pdFALSE, pdFALSE, portMAX_DELAY);
+ 
+         if (service_stopped_) {
+             break;
+         }
+-        if (audio_input_need_warmup_) {
+-            audio_input_need_warmup_ = false;
++        if (bits & kLocalCaptureEvent) {
++            CaptureLocalChunk(local_frame);
++            continue;
++        }
++        if (audio_input_need_warmup_.exchange(false)) {
+             vTaskDelay(pdMS_TO_TICKS(120));
+             continue;
+         }
+@@ -374,41 +633,99 @@ void AudioService::AudioInputTask() {
+             }
+         }
+ 
+-        ESP_LOGE(TAG, "Should not be here, bits: %lx", bits);
+-        break;
++        // A mode may have changed since the event snapshot, or an exclusive
++        // diagnostic read may be in flight. Do not retire the input task.
++        vTaskDelay(1);
+     }
+ 
+     ESP_LOGW(TAG, "Audio input task stopped");
+ }
+ 
++void AudioService::WriteAudioData(std::vector<int16_t>& data) {
++    {
++        std::lock_guard<std::mutex> lock(audio_power_mutex_);
++        if (service_stopped_) {
++            return;
++        }
++        if (!codec_->output_enabled()) {
++            esp_timer_stop(audio_power_timer_);
++            esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
++            codec_->EnableOutput(true);
++        }
++        output_io_active_ = true;
++    }
++    codec_->OutputData(data);
++    {
++        std::lock_guard<std::mutex> lock(audio_power_mutex_);
++        output_io_active_ = false;
++        last_output_time_ = std::chrono::steady_clock::now();
++    }
++    debug_statistics_.playback_count++;
++}
++
+ void AudioService::AudioOutputTask() {
++    std::vector<int16_t> input_frame;
++    std::vector<int16_t> output_frame;
+     while (true) {
+         std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+-        audio_queue_cv_.wait(lock, [this]() { return !audio_playback_queue_.empty() || service_stopped_; });
++        audio_queue_cv_.wait(lock, [this]() {
++            return service_stopped_ || !audio_playback_queue_.empty() || local_reply_;
++        });
+         if (service_stopped_) {
+             break;
+         }
+ 
++        if (audio_playback_queue_.empty()) {
++            const auto epoch = local_reply_epoch_;
++            const bool reset_resampler = local_reply_offset_ == 0;
++            const int native_rate = codec_->output_sample_rate();
++            const size_t frames = std::min<size_t>(kLocalOutputChunk, local_reply_samples_ - local_reply_offset_);
++            const bool resample = native_rate != kLocalPlaybackRate;
++            input_frame.resize(resample ? kLocalOutputChunk : frames);
++            std::copy_n(local_reply_.get() + local_reply_offset_, frames, input_frame.begin());
++            std::fill(input_frame.begin() + frames, input_frame.end(), 0);
++            local_reply_offset_ += frames;
++            audio_write_in_flight_ = local_write_in_flight_ = true;
++            lock.unlock();
++
++            if (resample) {
++                if (reset_resampler) {
++                    local_output_resampler_.Configure(kLocalPlaybackRate, native_rate);
++                }
++                output_frame.resize(local_output_resampler_.GetOutputSamples(kLocalOutputChunk));
++                local_output_resampler_.Process(input_frame.data(), kLocalOutputChunk, output_frame.data());
++                output_frame.resize((frames * native_rate + kLocalPlaybackRate - 1) / kLocalPlaybackRate);
++            }
++
++            lock.lock();
++            const bool still_current = !service_stopped_ && epoch == local_reply_epoch_;
++            lock.unlock();
++            if (still_current) {
++                // One selected frame may already be reaching the codec when
++                // Cancel returns. Neither codec waits nor DMA hold this lock.
++                WriteAudioData(resample ? output_frame : input_frame);
++            }
++            lock.lock();
++            audio_write_in_flight_ = local_write_in_flight_ = false;
++            if (epoch == local_reply_epoch_ && local_reply_offset_ == local_reply_samples_) {
++                local_reply_.reset();
++                local_reply_samples_ = local_reply_offset_ = 0;
++            }
++            continue;
++        }
++
+         auto task = std::move(audio_playback_queue_.front());
+         audio_playback_queue_.pop_front();
++        audio_write_in_flight_ = true;
+         audio_queue_cv_.notify_all();
+         lock.unlock();
+-
+-        if (!codec_->output_enabled()) {
+-            esp_timer_stop(audio_power_timer_);
+-            esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
+-            codec_->EnableOutput(true);
+-        }
+-        codec_->OutputData(task->pcm);
+-
+-        /* Update the last output time */
+-        last_output_time_ = std::chrono::steady_clock::now();
+-        debug_statistics_.playback_count++;
++        WriteAudioData(task->pcm);
++        lock.lock();
++        audio_write_in_flight_ = false;
+ 
+ #if CONFIG_USE_SERVER_AEC
+         /* Record the timestamp for server AEC */
+         if (task->timestamp > 0) {
+-            lock.lock();
+             timestamp_queue_.push_back(task->timestamp);
+         }
+ #endif
+@@ -433,6 +750,7 @@ void AudioService::OpusCodecTask() {
+         if (!audio_decode_queue_.empty() && audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE) {
+             auto packet = std::move(audio_decode_queue_.front());
+             audio_decode_queue_.pop_front();
++            factory_decode_in_flight_ = true;
+             audio_queue_cv_.notify_all();
+             lock.unlock();
+ 
+@@ -457,6 +775,7 @@ void AudioService::OpusCodecTask() {
+                 ESP_LOGE(TAG, "Failed to decode audio");
+                 lock.lock();
+             }
++            factory_decode_in_flight_ = false;
+             debug_statistics_.decode_count++;
+         }
+         
+@@ -546,13 +865,22 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
+ 
+ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait) {
+     std::unique_lock<std::mutex> lock(audio_queue_mutex_);
++    if (service_stopped_) {
++        return false;
++    }
+     if (audio_decode_queue_.size() >= MAX_DECODE_PACKETS_IN_QUEUE) {
+         if (wait) {
+-            audio_queue_cv_.wait(lock, [this]() { return audio_decode_queue_.size() < MAX_DECODE_PACKETS_IN_QUEUE; });
++            audio_queue_cv_.wait(lock, [this]() {
++                return service_stopped_ || audio_decode_queue_.size() < MAX_DECODE_PACKETS_IN_QUEUE;
++            });
++            if (service_stopped_) {
++                return false;
++            }
+         } else {
+             return false;
+         }
+     }
++    CancelLocalPcmLocked();
+     audio_decode_queue_.push_back(std::move(packet));
+     audio_queue_cv_.notify_all();
+     return true;
+@@ -594,15 +922,17 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+ 
+     ESP_LOGD(TAG, "%s wake word detection", enable ? "Enabling" : "Disabling");
+     if (enable) {
++        BeginFactoryMode();
+         if (!wake_word_initialized_) {
+             if (!wake_word_->Initialize(codec_, models_list_)) {
+                 ESP_LOGE(TAG, "Failed to initialize wake word");
++                FinishFactoryMode(0);
+                 return;
+             }
+             wake_word_initialized_ = true;
+         }
+         wake_word_->Start();
+-        xEventGroupSetBits(event_group_, AS_EVENT_WAKE_WORD_RUNNING);
++        FinishFactoryMode(AS_EVENT_WAKE_WORD_RUNNING);
+     } else {
+         wake_word_->Stop();
+         xEventGroupClearBits(event_group_, AS_EVENT_WAKE_WORD_RUNNING);
+@@ -612,6 +942,7 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+ void AudioService::EnableVoiceProcessing(bool enable) {
+     ESP_LOGD(TAG, "%s voice processing", enable ? "Enabling" : "Disabling");
+     if (enable) {
++        BeginFactoryMode();
+         if (!audio_processor_initialized_) {
+             audio_processor_->Initialize(codec_, OPUS_FRAME_DURATION_MS, models_list_);
+             audio_processor_initialized_ = true;
+@@ -621,7 +952,7 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+         ResetDecoder();
+         audio_input_need_warmup_ = true;
+         audio_processor_->Start();
+-        xEventGroupSetBits(event_group_, AS_EVENT_AUDIO_PROCESSOR_RUNNING);
++        FinishFactoryMode(AS_EVENT_AUDIO_PROCESSOR_RUNNING);
+     } else {
+         audio_processor_->Stop();
+         xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_PROCESSOR_RUNNING);
+@@ -630,12 +961,16 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+ 
+ void AudioService::EnableAudioTesting(bool enable) {
+     ESP_LOGI(TAG, "%s audio testing", enable ? "Enabling" : "Disabling");
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
+     if (enable) {
++        CancelLocalPcmLocked();
+         xEventGroupSetBits(event_group_, AS_EVENT_AUDIO_TESTING_RUNNING);
+     } else {
+         xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_TESTING_RUNNING);
+         /* Copy audio_testing_queue_ to audio_decode_queue_ */
+-        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        if (!audio_testing_queue_.empty()) {
++            CancelLocalPcmLocked();
++        }
+         audio_decode_queue_ = std::move(audio_testing_queue_);
+         audio_queue_cv_.notify_all();
+     }
+@@ -656,12 +991,7 @@ void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
+ }
+ 
+ void AudioService::PlaySound(const std::string_view& ogg) {
+-    if (!codec_->output_enabled()) {
+-        esp_timer_stop(audio_power_timer_);
+-        esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
+-        codec_->EnableOutput(true);
+-    }
+-
++    BeginFactoryMode();
+     const uint8_t* buf = reinterpret_cast<const uint8_t*>(ogg.data());
+     size_t size = ogg.size();
+     size_t offset = 0;
+@@ -747,16 +1077,22 @@ void AudioService::PlaySound(const std::string_view& ogg) {
+             packet->frame_duration = 60;
+             packet->payload.resize(pkt_len);
+             std::memcpy(packet->payload.data(), pkt_ptr, pkt_len);
+-            PushPacketToDecodeQueue(std::move(packet), true);
++            if (!PushPacketToDecodeQueue(std::move(packet), true)) {
++                FinishFactoryMode(0);
++                return;
++            }
+         }
+ 
+         offset = body_off + body_size;
+     }
++    FinishFactoryMode(0);
+ }
+ 
+ bool AudioService::IsIdle() {
+     std::lock_guard<std::mutex> lock(audio_queue_mutex_);
+-    return audio_encode_queue_.empty() && audio_decode_queue_.empty() && audio_playback_queue_.empty() && audio_testing_queue_.empty();
++    return local_capture_state_ != LocalCaptureState::Recording && !local_reply_ &&
++        !local_write_in_flight_ && audio_encode_queue_.empty() && audio_decode_queue_.empty() &&
++        audio_playback_queue_.empty() && audio_testing_queue_.empty();
+ }
+ 
+ void AudioService::ResetDecoder() {
+@@ -783,13 +1119,17 @@ void AudioService::FlushQueues() {
+ }
+ 
+ void AudioService::CheckAndUpdateAudioPowerState() {
++    std::lock_guard<std::mutex> lock(audio_power_mutex_);
++    if (service_stopped_) {
++        return;
++    }
+     auto now = std::chrono::steady_clock::now();
+     auto input_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_input_time_).count();
+     auto output_elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_output_time_).count();
+-    if (input_elapsed > AUDIO_POWER_TIMEOUT_MS && codec_->input_enabled()) {
++    if (!input_io_active_ && input_elapsed > AUDIO_POWER_TIMEOUT_MS && codec_->input_enabled()) {
+         codec_->EnableInput(false);
+     }
+-    if (output_elapsed > AUDIO_POWER_TIMEOUT_MS && codec_->output_enabled()) {
++    if (!output_io_active_ && output_elapsed > AUDIO_POWER_TIMEOUT_MS && codec_->output_enabled()) {
+         codec_->EnableOutput(false);
+     }
+     if (!codec_->input_enabled() && !codec_->output_enabled()) {
+diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
+index c0ce07f..c85bb82 100644
+--- a/main/audio/audio_service.h
++++ b/main/audio/audio_service.h
+@@ -1,6 +1,9 @@
+ #ifndef AUDIO_SERVICE_H
+ #define AUDIO_SERVICE_H
+ 
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
+ #include <memory>
+ #include <deque>
+ #include <condition_variable>
+@@ -113,6 +116,29 @@ public:
+     void PlaySound(const std::string_view& ogg);
+     void SetModelsList(srmodel_list_t* models_list);
+ 
++    // Local PCM sessions require a started service and yield to factory audio.
++    enum class LocalPcmResult { Ok, Busy, Invalid, NoMemory, Empty, Cancelled };
++    struct PsrFree {
++        void operator()(int16_t* data) const;
++    };
++    using LocalPcm = std::unique_ptr<int16_t[], PsrFree>;
++    struct LocalCapture {
++        LocalPcm pcm;
++        size_t samples = 0;
++    };
++    using LocalIsHeld = bool (*)(void*);
++    static constexpr int kLocalCaptureRate = 16000;
++    static constexpr int kLocalPlaybackRate = 24000;
++    static constexpr size_t kLocalCaptureMaxSeconds = 8;
++    static constexpr size_t kLocalPlaybackMaxBytes = 576000;
++    LocalPcmResult BeginLocalCapture(LocalIsHeld is_held, void* context);
++    void StopLocalCapture();
++    bool IsLocalCapturing();
++    LocalPcmResult TakeLocalCapture(LocalCapture& capture);
++    LocalPcmResult PlayLocalPcm(const uint8_t* pcm16le, size_t bytes);
++    bool IsLocalPlaying();
++    void CancelLocalPcm();
++
+ private:
+     // opus_codec: large stack in PSRAM (wake_word encode pattern); TCB in INTERNAL.
+     static constexpr size_t kOpusCodecStackWords = 2048 * 13;
+@@ -150,13 +176,45 @@ private:
+     bool wake_word_initialized_ = false;
+     bool audio_processor_initialized_ = false;
+     bool voice_detected_ = false;
+-    bool service_stopped_ = true;
+-    bool audio_input_need_warmup_ = false;
+-
++    std::atomic<bool> service_stopped_{true};
++    std::atomic<bool> audio_input_need_warmup_{false};
++
++    // Guarded by audio_queue_mutex_; the driver is never called while holding it.
++    enum class LocalCaptureState { Idle, Recording, Ready, Cancelled };
++    LocalCaptureState local_capture_state_ = LocalCaptureState::Idle;
++    LocalCapture local_capture_;
++    LocalIsHeld local_is_held_ = nullptr;
++    void* local_hold_context_ = nullptr;
++    size_t local_capture_discard_ = 0;
++    uint32_t local_capture_epoch_ = 0;
++    std::chrono::steady_clock::time_point local_capture_deadline_;
++    LocalPcm local_reply_;
++    OpusResampler local_output_resampler_; // Only used by the output worker.
++    size_t local_reply_samples_ = 0;
++    size_t local_reply_offset_ = 0;
++    uint32_t local_reply_epoch_ = 0;
++    unsigned factory_mode_changes_ = 0;
++    bool factory_decode_in_flight_ = false;
++    bool audio_read_in_flight_ = false;
++    bool audio_write_in_flight_ = false;
++    bool local_write_in_flight_ = false;
++
++    std::mutex audio_power_mutex_;
+     esp_timer_handle_t audio_power_timer_ = nullptr;
++    bool input_io_active_ = false;
++    bool output_io_active_ = false;
+     std::chrono::steady_clock::time_point last_input_time_;
+     std::chrono::steady_clock::time_point last_output_time_;
+ 
++    bool CanStartLocalPcmLocked() const;
++    void FinishLocalCaptureLocked(LocalCaptureState state);
++    bool CheckLocalHoldingLocked();
++    void CancelLocalPcmLocked();
++    void BeginFactoryMode();
++    void FinishFactoryMode(EventBits_t bits);
++    bool ReadAudioDataImpl(std::vector<int16_t>& data, int sample_rate, int samples, bool feed_debugger);
++    void WriteAudioData(std::vector<int16_t>& data);
++    void CaptureLocalChunk(std::vector<int16_t>& data);
+     void AudioInputTask();
+     void AudioOutputTask();
+     void OpusCodecTask();
+diff --git a/main/display/screen/boot_key_handler.cc b/main/display/screen/boot_key_handler.cc
+index 8c218c6..6c66277 100644
+--- a/main/display/screen/boot_key_handler.cc
++++ b/main/display/screen/boot_key_handler.cc
+@@ -7,6 +7,8 @@
+ 
+ #include "battery_uv_lockout.h"
+ #include "cloud_screen/cloud_screen.h"
++#include "home_screen/g_teacher_voice.h"
++#include "home_screen/g_teacher_pairing.h"
+ #include "ota_upgrade_screen/ota_upgrade_screen.h"
+ #include "ota_confirm_dialog/ota_confirm_dialog.h"
+ #include "power_policy.h"
+@@ -17,7 +19,8 @@
+ #include "vk_key_handler.h"
+ 
+ static constexpr const char* TAG = "BootKey";
+-static std::atomic<bool> s_boot_held{false};
++// Low bit is the debounced level; upper bits distinguish one physical hold from the next.
++static std::atomic<uint32_t> s_boot_hold{0};
+ static std::atomic<bool> s_long_press_fired{false};
+ 
+ static bool DispatchBootAction(BootKeyAction action, const char* kind, const char* screen) {
+@@ -57,7 +60,8 @@ void BootKey_OnPressDown() {
+         ESP_LOGD(TAG, "press-down blocked (aging test)");
+         return;
+     }
+-    s_boot_held.store(true, std::memory_order_release);
++    const uint32_t previous = s_boot_hold.load(std::memory_order_relaxed);
++    s_boot_hold.store((previous + 2u) | 1u, std::memory_order_release);
+     s_long_press_fired.store(false, std::memory_order_release);
+     const char* screen = VkKey_ActiveScreen();
+     ESP_LOGD(TAG, "press-down on screen=%s", screen);
+@@ -66,25 +70,25 @@ void BootKey_OnPressDown() {
+ 
+ void BootKey_OnPressUp() {
+     if (BatteryUvLockout_IsActive()) {
+-        s_boot_held.store(false, std::memory_order_release);
++        s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+         return;
+     }
+     if (OtaUpgradeScreen::IsActive() || OtaConfirmDialog::IsActive()) {
+-        s_boot_held.store(false, std::memory_order_release);
++        s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+         ESP_LOGD(TAG, "press-up blocked (ota upgrade)");
+         return;
+     }
+     if (SettingsLogUpload_IsActive()) {
+-        s_boot_held.store(false, std::memory_order_release);
++        s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+         ESP_LOGD(TAG, "press-up blocked (log upload)");
+         return;
+     }
+     if (SettingsTestAgingScreen::IsActive()) {
+-        s_boot_held.store(false, std::memory_order_release);
++        s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+         ESP_LOGD(TAG, "press-up blocked (aging test)");
+         return;
+     }
+-    s_boot_held.store(false, std::memory_order_release);
++    s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+     const char* screen = VkKey_ActiveScreen();
+     ESP_LOGD(TAG, "press-up on screen=%s", screen);
+     DispatchBootAction(VkKey_GetBootPressUp(screen), "press-up", screen);
+@@ -190,6 +194,10 @@ void PowerKey_OnClick() {
+         ESP_LOGW(TAG, "power short in standby (unexpected iot path)");
+         return;
+     }
++    // End the original hold before enqueuing the overlay; do not submit a partial turn.
++    GTeacherPairing::Close();
++    GTeacherVoice::Cancel();
++    s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+     ESP_LOGI(TAG, "power short -> standby");
+     PowerPolicy::GetInstance().PreparePowerKeyStandby();
+     // 经 MainEventLoop 排队再无限等 LVGL 锁。勿走 ScreenLvAsyncUrgent(lock 50ms)：
+@@ -213,13 +221,21 @@ void PowerKey_OnLongPress() {
+         ESP_LOGW(TAG, "power long in standby (unexpected iot path)");
+         return;
+     }
++    GTeacherPairing::Close();
++    GTeacherVoice::Cancel();
++    s_boot_hold.fetch_and(~uint32_t{1}, std::memory_order_release);
+     SettingsLogUpload_RequestAbort("power_off");
+     ESP_LOGI(TAG, "power long -> RequestPowerOff");
+     PowerPolicy::GetInstance().RequestPowerOff();
+ }
+ 
++uint32_t BootKey_GetHoldId() {
++    const uint32_t hold = s_boot_hold.load(std::memory_order_acquire);
++    return (hold & 1u) ? hold : 0u;
++}
++
+ bool BootKey_IsHeld() {
+-    return s_boot_held.load(std::memory_order_acquire);
++    return BootKey_GetHoldId() != 0;
+ }
+ 
+ bool BootKey_DidLongPress() {
+diff --git a/main/display/screen/boot_key_handler.h b/main/display/screen/boot_key_handler.h
+index af160b4..7100d15 100644
+--- a/main/display/screen/boot_key_handler.h
++++ b/main/display/screen/boot_key_handler.h
+@@ -1,5 +1,10 @@
+ #pragma once
+ 
++#include <cstdint>
++
++/** @brief Current debounced hold ID, or 0 after release. Safe across tasks. */
++uint32_t BootKey_GetHoldId();
++
+ /** @brief BOOT 键按下 */
+ void BootKey_OnPressDown();
+ /** @brief BOOT 键抬起 */
+diff --git a/main/display/screen/home_screen/g_teacher_audio.h b/main/display/screen/home_screen/g_teacher_audio.h
+new file mode 100644
+index 0000000..a55c6fa
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_audio.h
+@@ -0,0 +1,48 @@
++#ifndef G_TEACHER_AUDIO_H
++#define G_TEACHER_AUDIO_H
++
++#include "audio_service.h"
++
++namespace g_teacher_audio {
++
++using Result = AudioService::LocalPcmResult;
++using PsrFree = AudioService::PsrFree;
++using Capture = AudioService::LocalCapture;
++using IsHeld = AudioService::LocalIsHeld;
++inline constexpr int kCaptureRate = AudioService::kLocalCaptureRate;
++inline constexpr int kPlaybackRate = AudioService::kLocalPlaybackRate;
++inline constexpr size_t kMaxCaptureSeconds = AudioService::kLocalCaptureMaxSeconds;
++inline constexpr size_t kMaxPlaybackBytes = AudioService::kLocalPlaybackMaxBytes;
++
++// The controller starts the service explicitly, only when factory voice/modes
++// are inactive. These APIs neither start the service nor enable factory voice.
++// is_held is optional and runs on the input task under a short state lock. It
++// must read only a fast atomic/lock-free held flag. It must not call AudioService
++// or UI, block, or perform I/O. Keep context valid until StopCapture or Cancel
++// returns (or until TakeCapture succeeds after automatic release).
++inline Result BeginCapture(AudioService& audio, IsHeld is_held = nullptr, void* context = nullptr) {
++    return audio.BeginLocalCapture(is_held, context);
++}
++
++// Finalizes complete frames only; does not wait for an in-flight hardware read.
++inline void StopCapture(AudioService& audio) { audio.StopLocalCapture(); }
++inline bool IsCapturing(AudioService& audio) { return audio.IsLocalCapturing(); }
++
++// Nonblocking; on success transfers native signed mono PCM16 (LE on the ESP).
++// 'samples' is the valid prefix; the remaining allocation is not audio data.
++inline Result TakeCapture(AudioService& audio, Capture& capture) {
++    return audio.TakeLocalCapture(capture);
++}
++
++// Copies 24 kHz mono PCM16LE to an owned PSRAM allocation before returning.
++inline Result Play(AudioService& audio, const uint8_t* pcm16le, size_t bytes) {
++    return audio.PlayLocalPcm(pcm16le, bytes);
++}
++inline bool IsPlaying(AudioService& audio) { return audio.IsLocalPlaying(); }
++
++// Drops this local session only. Already submitted codec/DMA data may drain.
++inline void Cancel(AudioService& audio) { audio.CancelLocalPcm(); }
++
++}  // namespace g_teacher_audio
++
++#endif  // G_TEACHER_AUDIO_H
+diff --git a/main/display/screen/home_screen/g_teacher_dr01.cc b/main/display/screen/home_screen/g_teacher_dr01.cc
+new file mode 100644
+index 0000000..dba2197
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_dr01.cc
+@@ -0,0 +1,732 @@
++#include "g_teacher_dr01.h"
++
++#include <cstdlib>
++#include <cstring>
++
++#if defined(ESP_PLATFORM)
++#include <algorithm>
++#include <array>
++#include <cstdio>
++#include <string_view>
++
++#include "esp_crt_bundle.h"
++#include "esp_heap_caps.h"
++#include "esp_random.h"
++#include "esp_timer.h"
++#include "esp_tls.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/task.h"
++#endif
++
++namespace g_teacher_dr01 {
++namespace {
++
++constexpr size_t kHeaderBytes = 20;
++constexpr size_t kMaxModelBytes = 16384;
++constexpr size_t kMaxTranscriptBytes = 512;
++constexpr size_t kMaxPcmBytes = 576000;
++constexpr size_t kMaxFrameBytes = kHeaderBytes + kMaxModelBytes + kMaxTranscriptBytes + kMaxPcmBytes;
++constexpr size_t kMinFrameBytes = kHeaderBytes + 1 + 1 + 2;
++
++void Wipe(void* data, size_t n) {
++    auto* p = static_cast<volatile uint8_t*>(data);
++    while (n-- != 0) {
++        *p++ = 0;
++    }
++}
++
++uint32_t ReadBe32(const uint8_t* p) {
++    return (uint32_t{p[0]} << 24) | (uint32_t{p[1]} << 16) | (uint32_t{p[2]} << 8) | p[3];
++}
++
++bool IsJsonSpace(uint8_t c) {
++    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
++}
++
++bool ValidUtf8(const uint8_t* p, size_t n, bool transcript) {
++    for (size_t i = 0; i < n;) {
++        uint32_t cp = p[i++];
++        unsigned more;
++        uint32_t min;
++        if (cp < 0x80) {
++            more = 0;
++            min = 0;
++        } else if (cp >= 0xc2 && cp <= 0xdf) {
++            more = 1;
++            min = 0x80;
++            cp &= 0x1f;
++        } else if (cp >= 0xe0 && cp <= 0xef) {
++            more = 2;
++            min = 0x800;
++            cp &= 0x0f;
++        } else if (cp >= 0xf0 && cp <= 0xf4) {
++            more = 3;
++            min = 0x10000;
++            cp &= 0x07;
++        } else {
++            return false;
++        }
++        if (more > n - i) {
++            return false;
++        }
++        while (more-- != 0) {
++            const uint8_t byte = p[i++];
++            if ((byte & 0xc0) != 0x80) {
++                return false;
++            }
++            cp = (cp << 6) | (byte & 0x3f);
++        }
++        if (cp < min || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff || cp == 0) {
++            return false;
++        }
++        if (transcript && ((cp < 32 && cp != '\n' && cp != '\t') || (cp >= 0x7f && cp <= 0x9f) ||
++                           (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069))) {
++            return false;
++        }
++    }
++    return true;
++}
++
++} // namespace
++
++Error ParseFirstFrame(const uint8_t* frame, size_t size, FrameView& out) {
++    out = {};
++    if (!frame || size < kMinFrameBytes || size > kMaxFrameBytes || std::memcmp(frame, "DR01", 4) != 0) {
++        return Error::kInvalidResponse;
++    }
++    const size_t model = ReadBe32(frame + 4);
++    const size_t text = ReadBe32(frame + 8);
++    const size_t token = ReadBe32(frame + 12);
++    const size_t pcm = ReadBe32(frame + 16);
++    if (model == 0 || model > kMaxModelBytes || text == 0 || text > kMaxTranscriptBytes ||
++        (token != 0 && token != 64) ||
++        (token == 0 ? (pcm < 2 || pcm > kMaxPcmBytes || pcm % 2 != 0) : pcm != 0) ||
++        kHeaderBytes + model + text + token + pcm != size) {
++        return Error::kInvalidResponse;
++    }
++    const auto* model_data = frame + kHeaderBytes;
++    const auto* text_data = model_data + model;
++    const auto* token_data = text_data + text;
++    // The server validates the provider JSON. Treat it as opaque, checking only its UTF-8
++    // object envelope; there is no JSON interpretation, tool parsing, or replay on the Pad.
++    size_t first = 0;
++    size_t last = model;
++    while (first < last && IsJsonSpace(model_data[first])) {
++        ++first;
++    }
++    while (last > first && IsJsonSpace(model_data[last - 1])) {
++        --last;
++    }
++    if (last - first < 2 || model_data[first] != '{' || model_data[last - 1] != '}' ||
++        !ValidUtf8(model_data, model, false) || !ValidUtf8(text_data, text, true)) {
++        return Error::kInvalidResponse;
++    }
++    if (token != 0) {
++        for (size_t i = 0; i < token; ++i) {
++            const uint8_t c = token_data[i];
++            if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) {
++                return Error::kInvalidResponse;
++            }
++        }
++        // Future continuation support requires a separate design and explicit authorization;
++        // DR01 mandates advertising the schema, but this client never executes device_status.
++        return Error::kNeedsContinuation;
++    }
++    out = {token_data, pcm, reinterpret_cast<const char*>(text_data), text};
++    return Error::kOk;
++}
++
++Response::~Response() { Reset(); }
++
++void Response::Reset() {
++    if (audio_) {
++        Wipe(audio_, audio_size_);
++        std::free(audio_);
++    }
++    audio_ = nullptr;
++    audio_size_ = 0;
++    Wipe(transcript_, sizeof(transcript_));
++    transcript_size_ = 0;
++}
++
++const char* ErrorMessage(Error error) {
++    switch (error) {
++        case Error::kOk: return "";
++        case Error::kCancelled: return "已取消";
++        case Error::kInvalidRequest: return "录音或语音设置不正确";
++        case Error::kOutOfMemory: return "内存不足，无法处理语音";
++        case Error::kNetwork: return "无法连接语音服务";
++        case Error::kTimeout: return "语音服务响应超时";
++        case Error::kInvalidResponse: return "语音服务返回了无效数据";
++        case Error::kNeedsContinuation: return "回复需要使用设备工具，Pad 不支持执行";
++        case Error::kRequestRejected: return "语音请求被拒绝";
++        case Error::kUnauthorized: return "语音凭据无效或已过期";
++        case Error::kDenied: return "账户不能使用语音服务";
++        case Error::kDeviceNotBound: return "请先在家长设置绑定设备";
++        case Error::kBindingUnavailable: return "暂时无法确认设备绑定";
++        case Error::kBillingDenied: return "余额不足或语音用量受限";
++        case Error::kConflict: return "语音请求已受理或发生冲突";
++        case Error::kNoSpeech: return "没有识别到清楚的语音";
++        case Error::kRateLimited: return "语音使用次数或并发达到上限";
++        case Error::kServiceUnavailable: return "语音服务暂不可用";
++    }
++    return "语音请求失败";
++}
++
++#if defined(ESP_PLATFORM)
++namespace {
++
++constexpr char kHost[] = "pie.meetlife.com.cn";
++constexpr char kRequestHeaders[] =
++    "POST /model-request/v1/responses HTTP/1.1\r\n"
++    "Host: pie.meetlife.com.cn\r\n"
++    "Content-Type: application/json\r\n"
++    "Accept: application/octet-stream\r\n"
++    "Accept-Encoding: identity\r\n"
++    "Connection: close\r\n"
++    "Authorization: FlashDuck %s\r\n"
++    "Idempotency-Key: %s\r\n"
++    "Content-Length: %u\r\n\r\n";
++constexpr char kJsonPrefix[] =
++    "{\"audio_model\":\"%s\","
++    "\"instructions\":\"你是 G 老师。用简洁自然的中文，只给一个现在可以尝试的小步骤。"
++    "如果信息不足，只问一个简短的问题。不要调用任何工具，也不要声称已经操作设备。\","
++    "\"input\":[],"
++    "\"tools\":[{\"type\":\"function\",\"name\":\"device_status\","
++    "\"description\":\"读取设备当前模式和开机时间，无参数，无副作用。\","
++    "\"parameters\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}],"
++    "\"stream\":false,\"store\":false,\"max_output_tokens\":384,\"parallel_tool_calls\":false,"
++    "\"include\":[\"reasoning.encrypted_content\"],\"audio\":\"";
++constexpr char kJsonSuffix[] = "\"}";
++constexpr size_t kMaxErrorBody = 256;
++constexpr size_t kScratchBytes = 8192; // Also a hard bound on the complete HTTP header block.
++constexpr size_t kRawUploadChunk = 1536; // Multiple of 3: only the final Base64 chunk has padding.
++constexpr size_t kMaxPcmInputBytes = 8 * 16000 * 2;
++constexpr int kConnectMs = 8000;
++constexpr int64_t kUploadUs = 10000000;
++constexpr int64_t kReplyUs = 82500000; // Server's 75 s processing budget plus envelope delivery.
++constexpr size_t kReadSlice = 8192;
++
++static_assert(sizeof(kJsonPrefix) + 64 + sizeof(kJsonSuffix) <= 24 * 1024);
++static_assert(kRawUploadChunk / 3 * 4 <= kScratchBytes);
++
++uint16_t ReadLe16(const uint8_t* p) {
++    return p[0] | (uint16_t{p[1]} << 8);
++}
++
++uint32_t ReadLe32(const uint8_t* p) {
++    return ReadLe16(p) | (uint32_t{ReadLe16(p + 2)} << 16);
++}
++
++bool ValidWav(const uint8_t* wav, size_t n) {
++    if (!wav || n < 44 || n > kMaxWavBytes || std::memcmp(wav, "RIFF", 4) != 0 ||
++        std::memcmp(wav + 8, "WAVE", 4) != 0 || ReadLe32(wav + 4) != n - 8) {
++        return false;
++    }
++    bool format_seen = false;
++    bool data_seen = false;
++    for (size_t i = 12; i < n;) {
++        if (n - i < 8) {
++            return false;
++        }
++        const auto* header = wav + i;
++        const size_t len = ReadLe32(header + 4);
++        i += 8;
++        if (len > n - i || (len == n - i && len % 2 != 0)) {
++            return false;
++        }
++        const auto* p = wav + i;
++        if (std::memcmp(header, "fmt ", 4) == 0) {
++            if (format_seen || (len != 16 && (len != 18 || ReadLe16(p + 16) != 0)) ||
++                ReadLe16(p) != 1 || ReadLe16(p + 2) != 1 || ReadLe32(p + 4) != 16000 ||
++                ReadLe32(p + 8) != 32000 || ReadLe16(p + 12) != 2 || ReadLe16(p + 14) != 16) {
++                return false;
++            }
++            format_seen = true;
++        } else if (std::memcmp(header, "data", 4) == 0) {
++            if (!format_seen || data_seen || len == 0 || len % 2 != 0 || len > kMaxPcmInputBytes) {
++                return false;
++            }
++            data_seen = true;
++        }
++        i += len + len % 2;
++    }
++    return data_seen;
++}
++
++bool IsAlphaNum(char c) {
++    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
++}
++
++bool ValidAlias(const char* alias) {
++    if (!alias || !IsAlphaNum(*alias)) {
++        return false;
++    }
++    for (size_t i = 0; i <= 64; ++i) {
++        const char c = alias[i];
++        if (c == '\0') {
++            return true;
++        }
++        if (!IsAlphaNum(c) && c != '.' && c != '_' && c != '-') {
++            return false;
++        }
++    }
++    return false;
++}
++
++bool ValidDeviceKey(const char* key) {
++    if (!key) return false;
++    for (size_t i = 0; i < 64; ++i) {
++        const char c = key[i];
++        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
++    }
++    return key[64] == '\0';
++}
++
++void NewUuid(char (&out)[37]) {
++    uint8_t bytes[16];
++    esp_fill_random(bytes, sizeof(bytes));
++    bytes[6] = (bytes[6] & 0x0f) | 0x40;
++    bytes[8] = (bytes[8] & 0x3f) | 0x80;
++    constexpr char hex[] = "0123456789abcdef";
++    size_t j = 0;
++    for (size_t i = 0; i < sizeof(bytes); ++i) {
++        if (i == 4 || i == 6 || i == 8 || i == 10) {
++            out[j++] = '-';
++        }
++        out[j++] = hex[bytes[i] >> 4];
++        out[j++] = hex[bytes[i] & 0x0f];
++    }
++    out[j] = '\0';
++}
++
++size_t EncodeBase64(const uint8_t* p, size_t n, char* out) {
++    constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    size_t j = 0;
++    for (size_t i = 0; i < n;) {
++        const uint8_t a = p[i++];
++        const bool have_b = i < n;
++        const uint8_t b = have_b ? p[i++] : 0;
++        const bool have_c = i < n;
++        const uint8_t c = have_c ? p[i++] : 0;
++        out[j++] = alphabet[a >> 2];
++        out[j++] = alphabet[((a & 3) << 4) | (b >> 4)];
++        out[j++] = have_b ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
++        out[j++] = have_c ? alphabet[c & 63] : '=';
++    }
++    return j;
++}
++
++class Buffer {
++public:
++    Buffer(size_t size, uint32_t caps) : size_(size), data_(static_cast<uint8_t*>(heap_caps_malloc(size, caps))) {}
++    Buffer(const Buffer&) = delete;
++    Buffer& operator=(const Buffer&) = delete;
++    ~Buffer() {
++        if (data_) {
++            Wipe(data_, size_);
++            heap_caps_free(data_);
++        }
++    }
++    uint8_t* data() const { return data_; }
++    uint8_t* Release() {
++        auto* data = data_;
++        data_ = nullptr;
++        return data;
++    }
++
++private:
++    size_t size_;
++    uint8_t* data_;
++};
++
++bool Cancelled(const Request& request) {
++    return request.is_cancelled && request.is_cancelled(request.cancel_context);
++}
++
++class Connection {
++public:
++    explicit Connection(const Request& request) : request_(request), tls_(esp_tls_init()) {}
++    Connection(const Connection&) = delete;
++    Connection& operator=(const Connection&) = delete;
++    ~Connection() {
++        if (tls_) {
++            esp_tls_conn_destroy(tls_);
++        }
++    }
++
++    Error Connect() {
++        DeadlineAfter(int64_t{kConnectMs} * 1000);
++        if (auto e = Check(); e != Error::kOk) {
++            return e;
++        }
++        if (!tls_) {
++            return Error::kOutOfMemory;
++        }
++        esp_tls_cfg_t cfg{};
++        cfg.crt_bundle_attach = esp_crt_bundle_attach;
++        cfg.timeout_ms = kConnectMs;
++        cfg.non_block = true; // Connection setup has its own timeout; application I/O is polled.
++        for (;;) {
++            const int rc = esp_tls_conn_new_async(kHost, sizeof(kHost) - 1, 443, &cfg, tls_);
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            if (rc != 0) {
++                return rc == 1 ? Error::kOk : Error::kNetwork;
++            }
++            PollDelay();
++        }
++    }
++
++    void DeadlineAfter(int64_t us) { deadline_ = esp_timer_get_time() + us; }
++    Error Check() const {
++        if (Cancelled(request_)) {
++            return Error::kCancelled;
++        }
++        return esp_timer_get_time() >= deadline_ ? Error::kTimeout : Error::kOk;
++    }
++
++    Error Write(const char* p, size_t n) {
++        while (n != 0) {
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            const auto rc = esp_tls_conn_write(tls_, p, n);
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            if (rc > 0 && static_cast<size_t>(rc) <= n) {
++                p += rc;
++                n -= rc;
++            } else if (WantIo(rc)) {
++                PollDelay(); // Continue the same TLS write, never replay an HTTP request.
++            } else {
++                return Error::kNetwork;
++            }
++        }
++        return Error::kOk;
++    }
++
++    Error Read(uint8_t* p, size_t size, size_t& n) {
++        for (;;) {
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            const auto rc = esp_tls_conn_read(tls_, p, size);
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            if (rc > 0 && static_cast<size_t>(rc) <= size) {
++                n = rc;
++                return Error::kOk;
++            }
++            if (!WantIo(rc)) {
++                return rc == 0 ? Error::kInvalidResponse : Error::kNetwork;
++            }
++            PollDelay();
++        }
++    }
++
++    Error RequireEof() {
++        // We requested Connection: close. Reject trailing data even when it arrives in a
++        // separate TLS record, without letting a peer that never closes extend the turn.
++        deadline_ = std::min(deadline_, esp_timer_get_time() + 2'000'000);
++        uint8_t extra;
++        for (;;) {
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            const auto rc = esp_tls_conn_read(tls_, &extra, 1);
++            if (auto e = Check(); e != Error::kOk) {
++                return e;
++            }
++            if (!WantIo(rc)) {
++                return rc == 0 ? Error::kOk : rc > 0 ? Error::kInvalidResponse : Error::kNetwork;
++            }
++            PollDelay();
++        }
++    }
++
++private:
++    static bool WantIo(ssize_t rc) { return rc == ESP_TLS_ERR_SSL_WANT_READ || rc == ESP_TLS_ERR_SSL_WANT_WRITE; }
++    static void PollDelay() { vTaskDelay(std::max<TickType_t>(pdMS_TO_TICKS(20), 1)); }
++
++    const Request& request_;
++    esp_tls_t* tls_;
++    int64_t deadline_ = 0;
++};
++
++bool EqualFold(std::string_view a, std::string_view b) {
++    if (a.size() != b.size()) {
++        return false;
++    }
++    for (size_t i = 0; i < a.size(); ++i) {
++        const char c = a[i];
++        if ((c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c) != b[i]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++bool ValidHeaderName(std::string_view s) {
++    constexpr std::string_view punctuation = "!#$%&'*+-.^_`|~";
++    if (s.empty()) {
++        return false;
++    }
++    for (char c : s) {
++        if (!IsAlphaNum(c) && punctuation.find(c) == std::string_view::npos) {
++            return false;
++        }
++    }
++    return true;
++}
++
++Error HttpError(int status) {
++    switch (status) {
++        case 400: case 406: case 413: return Error::kRequestRejected;
++        case 401: return Error::kUnauthorized;
++        case 403: return Error::kDenied;
++        case 409: return Error::kConflict;
++        case 422: return Error::kNoSpeech;
++        case 429: return Error::kRateLimited;
++        default: return status >= 500 ? Error::kServiceUnavailable : Error::kInvalidResponse;
++    }
++}
++
++bool ErrorIs(std::string_view body, std::string_view expected) {
++    auto take = [&](std::string_view token, bool skip_spaces = true) {
++        if (skip_spaces) {
++            while (!body.empty() && IsJsonSpace(body.front())) body.remove_prefix(1);
++        }
++        if (body.substr(0, token.size()) != token) return false;
++        body.remove_prefix(token.size());
++        return true;
++    };
++    return take("{") && take("\"error\"") && take(":") && take("\"") &&
++           take(expected, false) && take("\"", false) && take("}") &&
++           std::all_of(body.begin(), body.end(), [](char c) { return IsJsonSpace(c); });
++}
++
++Error ReadHeaders(Connection& connection, uint8_t* buffer, size_t& body_start, size_t& buffered,
++                  size_t& content_length) {
++    std::string_view headers;
++    for (;;) {
++        if (buffered == kScratchBytes) {
++            return Error::kInvalidResponse;
++        }
++        size_t n = 0;
++        if (auto e = connection.Read(buffer + buffered, kScratchBytes - buffered, n); e != Error::kOk) {
++            return e;
++        }
++        const size_t search_start = buffered > 3 ? buffered - 3 : 0;
++        buffered += n;
++        headers = {reinterpret_cast<const char*>(buffer), buffered};
++        const size_t end = headers.find("\r\n\r\n", search_start);
++        if (end != std::string_view::npos) {
++            body_start = end + 4;
++            headers = headers.substr(0, end + 2);
++            break;
++        }
++    }
++    const size_t line_end = headers.find("\r\n");
++    const auto status_line = headers.substr(0, line_end);
++    if (status_line.size() < 12 || (status_line.substr(0, 9) != "HTTP/1.1 " && status_line.substr(0, 9) != "HTTP/1.0 ") ||
++        (status_line.size() > 12 && status_line[12] != ' ')) {
++        return Error::kInvalidResponse;
++    }
++    int status = 0;
++    for (char c : status_line.substr(9, 3)) {
++        if (c < '0' || c > '9') {
++            return Error::kInvalidResponse;
++        }
++        status = status * 10 + c - '0';
++    }
++    const bool structured_error = status == 403 || status == 503 || status == 409;
++    if (status != 200 && !structured_error) return HttpError(status);
++    const auto bad_headers = structured_error ? HttpError(status) : Error::kInvalidResponse;
++    headers.remove_prefix(line_end + 2);
++    bool has_type = false;
++    bool has_length = false;
++    while (!headers.empty()) {
++        const size_t end = headers.find("\r\n");
++        if (end == std::string_view::npos) {
++            return bad_headers;
++        }
++        const auto line = headers.substr(0, end);
++        headers.remove_prefix(end + 2);
++        const size_t colon = line.find(':');
++        const auto key = line.substr(0, colon);
++        if (colon == std::string_view::npos || !ValidHeaderName(key)) {
++            return bad_headers;
++        }
++        auto value = line.substr(colon + 1);
++        for (unsigned char c : value) {
++            if ((c < 32 && c != '\t') || c == 127) {
++                return bad_headers;
++            }
++        }
++        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
++            value.remove_prefix(1);
++        }
++        while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) {
++            value.remove_suffix(1);
++        }
++        if (EqualFold(key, "content-encoding") || EqualFold(key, "transfer-encoding")) {
++            return bad_headers;
++        }
++        if (EqualFold(key, "content-type")) {
++            const bool valid = structured_error
++                ? EqualFold(value, "application/json") || EqualFold(value, "application/json; charset=utf-8")
++                : EqualFold(value, "application/octet-stream");
++            if (has_type || !valid) {
++                return bad_headers;
++            }
++            has_type = true;
++        }
++        if (EqualFold(key, "content-length")) {
++            if (has_length || value.empty() || value.size() > 6) {
++                return bad_headers;
++            }
++            for (const char c : value) {
++                if (c < '0' || c > '9') {
++                    return bad_headers;
++                }
++                content_length = content_length * 10 + (c - '0');
++            }
++            has_length = true;
++        }
++    }
++    if (structured_error) {
++        if (!has_type || !has_length || content_length == 0 || content_length > kMaxErrorBody ||
++            buffered - body_start > content_length) return bad_headers;
++        uint8_t error_body[kMaxErrorBody];
++        size_t received = buffered - body_start;
++        std::memcpy(error_body, buffer + body_start, received);
++        connection.DeadlineAfter(2000000);
++        while (received < content_length) {
++            size_t n = 0;
++            const auto e = connection.Read(error_body + received, content_length - received, n);
++            if (e != Error::kOk) return e == Error::kCancelled ? e : bad_headers;
++            received += n;
++        }
++        const std::string_view body{reinterpret_cast<const char*>(error_body), received};
++        if (status == 403 && ErrorIs(body, "flashduck_device_not_bound")) return Error::kDeviceNotBound;
++        if (status == 503 && ErrorIs(body, "flashduck_binding_unavailable")) return Error::kBindingUnavailable;
++        if ((status == 403 || status == 409) && ErrorIs(body, "voice_billing_denied")) return Error::kBillingDenied;
++        return bad_headers;
++    }
++    if (!has_type || !has_length || content_length < kMinFrameBytes || content_length > kMaxFrameBytes ||
++        buffered - body_start > content_length) {
++        return bad_headers;
++    }
++    return Error::kOk;
++}
++
++} // namespace
++
++Error TranscribeAndReply(const Request& request, Response& out) {
++    out.Reset();
++    if (Cancelled(request)) {
++        return Error::kCancelled;
++    }
++    if (!ValidDeviceKey(request.device_key) || !ValidAlias(request.audio_model) ||
++        !ValidWav(request.wav, request.wav_size)) {
++        return Error::kInvalidRequest;
++    }
++    Buffer scratch(kScratchBytes, MALLOC_CAP_8BIT);
++    if (!scratch.data()) {
++        return Error::kOutOfMemory;
++    }
++    auto* buffer = reinterpret_cast<char*>(scratch.data());
++    std::array<char, sizeof(kJsonPrefix) + 64> json_prefix{};
++    const int prefix = std::snprintf(json_prefix.data(), json_prefix.size(), kJsonPrefix, request.audio_model);
++    if (prefix < 0 || static_cast<size_t>(prefix) >= json_prefix.size()) {
++        return Error::kInvalidRequest;
++    }
++    char uuid[37];
++    NewUuid(uuid);
++    const size_t encoded_length = 4 * ((request.wav_size + 2) / 3);
++    const unsigned upload_length = prefix + encoded_length + sizeof(kJsonSuffix) - 1;
++    const int headers = std::snprintf(buffer, kScratchBytes, kRequestHeaders, request.device_key, uuid, upload_length);
++    if (headers < 0 || static_cast<size_t>(headers) >= kScratchBytes) {
++        return Error::kInvalidRequest;
++    }
++
++    Connection connection(request);
++    if (auto e = connection.Connect(); e != Error::kOk) {
++        return e;
++    }
++    connection.DeadlineAfter(kUploadUs);
++    if (auto e = connection.Write(buffer, headers); e != Error::kOk) {
++        return e;
++    }
++    Wipe(buffer, static_cast<size_t>(headers));
++    if (auto e = connection.Write(json_prefix.data(), prefix); e != Error::kOk) {
++        return e;
++    }
++    for (size_t i = 0; i < request.wav_size;) {
++        if (auto e = connection.Check(); e != Error::kOk) {
++            return e;
++        }
++        const size_t raw = std::min(kRawUploadChunk, request.wav_size - i);
++        const size_t encoded = EncodeBase64(request.wav + i, raw, buffer);
++        if (auto e = connection.Write(buffer, encoded); e != Error::kOk) {
++            return e;
++        }
++        i += raw;
++    }
++    if (auto e = connection.Write(kJsonSuffix, sizeof(kJsonSuffix) - 1); e != Error::kOk) {
++        return e;
++    }
++
++    connection.DeadlineAfter(kReplyUs);
++    size_t body_start = 0;
++    size_t buffered = 0;
++    size_t length = 0;
++    if (auto e = ReadHeaders(connection, scratch.data(), body_start, buffered, length); e != Error::kOk) {
++        return e;
++    }
++    // Never attempt a large internal-heap fallback on the regular Pad.
++    Buffer body(length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++    if (!body.data()) {
++        return Error::kOutOfMemory;
++    }
++    size_t received = buffered - body_start;
++    std::memcpy(body.data(), scratch.data() + body_start, received);
++    while (received < length) {
++        size_t n = 0;
++        if (auto e = connection.Read(body.data() + received, std::min(length - received, kReadSlice), n); e != Error::kOk) {
++            return e;
++        }
++        received += n;
++    }
++    if (auto e = connection.RequireEof(); e != Error::kOk) {
++        return e;
++    }
++    FrameView frame;
++    const auto parsed = ParseFirstFrame(body.data(), length, frame);
++    if (auto e = connection.Check(); e != Error::kOk) {
++        return e;
++    }
++    if (parsed != Error::kOk) {
++        return parsed;
++    }
++    std::memcpy(out.transcript_, frame.transcript, frame.transcript_size);
++    out.transcript_[frame.transcript_size] = '\0';
++    // Move PCM to the aligned beginning in place; retain no provider JSON or duplicate text.
++    std::memmove(body.data(), frame.audio, frame.audio_size);
++    Wipe(body.data() + frame.audio_size, length - frame.audio_size);
++    out.audio_ = body.Release();
++    out.audio_size_ = frame.audio_size;
++    out.transcript_size_ = frame.transcript_size;
++    if (Cancelled(request)) {
++        out.Reset();
++        return Error::kCancelled;
++    }
++    return Error::kOk;
++}
++#endif // ESP_PLATFORM
++
++} // namespace g_teacher_dr01
+diff --git a/main/display/screen/home_screen/g_teacher_dr01.h b/main/display/screen/home_screen/g_teacher_dr01.h
+new file mode 100644
+index 0000000..4f963de
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_dr01.h
+@@ -0,0 +1,84 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++namespace g_teacher_dr01 {
++
++inline constexpr size_t kMaxWavBytes = 260096;
++inline constexpr unsigned kPcmSampleRateHz = 24000;
++
++enum class Error {
++    kOk,
++    kCancelled,
++    kInvalidRequest,
++    kOutOfMemory,
++    kNetwork,
++    kTimeout,
++    kInvalidResponse,
++    kNeedsContinuation,
++    kRequestRejected,
++    kUnauthorized,
++    kDenied,
++    kDeviceNotBound,
++    kBindingUnavailable,
++    kBillingDenied,
++    kConflict,
++    kNoSpeech,
++    kRateLimited,
++    kServiceUnavailable,
++};
++
++struct Request {
++    const char* device_key = nullptr;  // 64 lowercase hex digits; never a pairing code or user token.
++    const uint8_t* wav = nullptr;      // Complete 16 kHz mono PCM16LE RIFF/WAVE file.
++    size_t wav_size = 0;
++    bool (*is_cancelled)(void*) = nullptr;
++    void* cancel_context = nullptr;
++    const char* audio_model = nullptr; // Exact enabled alias, 1–64 ASCII [A-Za-z0-9._-], initial alphanumeric.
++};
++
++class Response {
++public:
++    Response() = default;
++    ~Response();
++    Response(const Response&) = delete;
++    Response& operator=(const Response&) = delete;
++
++    // Only available after kOk, until Reset(), destruction, or reuse in another call.
++    const uint8_t* audio() const { return audio_; } // Raw PCM16LE, 24 kHz, mono.
++    size_t audio_size() const { return audio_size_; }
++    const char* text() const { return transcript_; } // NUL-terminated ASR transcript, not reply text.
++    size_t text_size() const { return transcript_size_; }
++    void Reset();
++
++private:
++    friend Error TranscribeAndReply(const Request&, Response&);
++    uint8_t* audio_ = nullptr;
++    size_t audio_size_ = 0;
++    char transcript_[513] = {};
++    size_t transcript_size_ = 0;
++};
++
++// No allocation, no network. Views borrow the complete frame and are only populated on kOk.
++// transcript is UTF-8 with explicit length; it is not NUL-terminated on the wire.
++struct FrameView {
++    const uint8_t* audio = nullptr;
++    size_t audio_size = 0;
++    const char* transcript = nullptr;
++    size_t transcript_size = 0;
++};
++Error ParseFirstFrame(const uint8_t* frame, size_t size, FrameView& out);
++
++#if defined(ESP_PLATFORM)
++// Blocking worker call. Keep the inputs alive and unchanged for its duration. Cancellation
++// is cooperative (DNS/connect may block); a pending cancel must also suppress UI/playback in
++// the caller after return. Each call makes at most one POST; never auto-retry.
++// All errors leave out empty. No device tools or continuation requests are implemented.
++Error TranscribeAndReply(const Request& request, Response& out);
++#endif
++
++// Fixed localized messages; never contains remote text, credentials, or network diagnostics.
++const char* ErrorMessage(Error error);
++
++} // namespace g_teacher_dr01
+diff --git a/main/display/screen/home_screen/g_teacher_pairing.cc b/main/display/screen/home_screen/g_teacher_pairing.cc
+new file mode 100644
+index 0000000..fab41b6
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_pairing.cc
+@@ -0,0 +1,306 @@
++#include "g_teacher_pairing.h"
++
++#include "checklist_cache.h"
++#include "board.h"
++#include "g_teacher_pairing_wire.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cstring>
++#include <mutex>
++
++#include <esp_random.h>
++#include <esp_timer.h>
++#include <freertos/FreeRTOS.h>
++#include <freertos/task.h>
++#include <nvs_flash.h>
++
++namespace GTeacherPairing {
++namespace {
++namespace Wire = g_teacher_pairing_wire;
++constexpr char kPartition[] = "gteacher_cfg";
++constexpr char kNamespace[] = "gt_binding";
++constexpr char kRecord[] = "identity_v1";
++constexpr int64_t kSecond = 1000000;
++constexpr int64_t kPoll = 6 * kSecond;
++constexpr int64_t kRetry = 10 * kSecond;
++constexpr int64_t kBackoff = 60 * kSecond;
++
++struct Record { uint8_t version; uint8_t bound; uint8_t key[32]; };
++static_assert(sizeof(Record) == 34);
++std::mutex identity_mutex;
++Record identity{};             // No embedded key and no use of previous mr_token.
++bool marker_dirty = false;
++
++std::mutex mutex;
++std::atomic<uint32_t> epoch{0};
++TaskHandle_t worker = nullptr;
++bool open = false;
++bool dispensing = false;
++bool issue_code = false;
++int64_t next = 0;
++int64_t expires = 0;
++int64_t throttled_until = 0;
++Snapshot view;
++
++void Wipe(void* bytes, size_t size) {
++    auto* p = static_cast<volatile uint8_t*>(bytes);
++    while (size--) *p++ = 0;
++}
++
++void Publish(Status status, const char* code = nullptr, int64_t until = 0) {
++    view.status = status;
++    if (code) std::memcpy(view.code, code, sizeof(view.code));
++    else Wipe(view.code, sizeof(view.code));
++    expires = until;
++    ++view.revision;
++}
++
++bool WriteRecord(const Record& record) {
++    nvs_handle_t h;
++    if (nvs_open_from_partition(kPartition, kNamespace, NVS_READWRITE, &h) != ESP_OK) return false;
++    auto rc = nvs_set_blob(h, kRecord, &record, sizeof(record));
++    if (rc == ESP_OK) rc = nvs_commit(h);
++    nvs_close(h);
++    return rc == ESP_OK;
++}
++
++enum class Identity { Ready, Absent, Error };
++
++// Called with identity_mutex held. Never erase a corrupt record: that would
++// lose an already claimed device. Only a missing record can be generated.
++Identity GetIdentity(bool create) {
++    if (identity.version == 1) return Identity::Ready;
++    if (nvs_flash_init_partition(kPartition) != ESP_OK) return Identity::Error;
++    nvs_handle_t h;
++    auto rc = nvs_open_from_partition(kPartition, kNamespace, NVS_READONLY, &h);
++    Record record{};
++    if (rc == ESP_OK) {
++        size_t n = sizeof(record);
++        rc = nvs_get_blob(h, kRecord, &record, &n);
++        nvs_close(h);
++        if (rc == ESP_OK && (n != sizeof(record) || record.version != 1 || record.bound > 1)) {
++            rc = ESP_ERR_INVALID_SIZE;
++        }
++    }
++    if (rc == ESP_ERR_NVS_NOT_FOUND && create) {
++        record.version = 1;
++        record.bound = 0;
++        // Worker calls only while STA is connected (RF RNG entropy enabled).
++        esp_fill_random(record.key, sizeof(record.key));
++        rc = WriteRecord(record) ? ESP_OK : ESP_FAIL;
++    }
++    if (rc == ESP_OK) identity = record;
++    Wipe(&record, sizeof(record));
++    if (rc == ESP_OK) return Identity::Ready;
++    return rc == ESP_ERR_NVS_NOT_FOUND ? Identity::Absent : Identity::Error;
++}
++
++void HexKey(char (&out)[65]) {
++    constexpr char hex[] = "0123456789abcdef";
++    for (size_t i = 0; i < sizeof(identity.key); ++i) {
++        out[i * 2] = hex[identity.key[i] >> 4];
++        out[i * 2 + 1] = hex[identity.key[i] & 15];
++    }
++    out[64] = 0;
++}
++
++bool Cancelled(void* context) {
++    return *static_cast<uint32_t*>(context) != epoch.load(std::memory_order_acquire);
++}
++
++// Keep flash operations off the display thread and outside the view lock.
++// Invalidate also takes identity_mutex before touching the marker, so a late
++// pre-revocation status result cannot restore it after a model rejection.
++bool SaveGateLocked(bool bound) {
++    if (!bound) checklist_cache_clear();
++    const auto found = GetIdentity(false);
++    if (found != Identity::Ready) return !bound && found == Identity::Absent;
++    if (identity.bound != bound) {
++        identity.bound = bound;
++        marker_dirty = true;
++    }
++    if (marker_dirty) marker_dirty = !WriteRecord(identity);
++    // Fail closed on a failed activation write, including while still in RAM.
++    if (bound && marker_dirty) identity.bound = 0;
++    return !marker_dirty;
++}
++
++void Worker(void*) {
++    for (;;) {
++        uint32_t turn = 0;
++        bool start = false;
++        int64_t started = 0;
++        {
++            std::lock_guard lock(mutex);
++            if (!open) { worker = nullptr; break; }
++            started = esp_timer_get_time();
++            if (next > 0 && started >= next) {
++                turn = epoch.load(std::memory_order_relaxed);
++                start = issue_code;
++            }
++        }
++        if (!turn) {
++            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250));
++            continue;
++        }
++
++        Wire::Reply reply{Wire::Result::Offline, {}, 0};
++        bool storage_error = false;
++        if (Board::GetInstance().IsNetworkReady()) {
++            char key[65]{};
++            Identity loaded = Identity::Absent;
++            {
++                std::lock_guard lock(identity_mutex);
++                if (!Cancelled(&turn)) loaded = GetIdentity(start);
++                if (loaded == Identity::Ready) HexKey(key);
++            }
++            if (loaded == Identity::Error) storage_error = true;
++            else if (!Cancelled(&turn) && loaded == Identity::Ready) reply = Wire::Query(start, key, Cancelled, &turn);
++            else reply.result = Wire::Result::Unbound;
++            Wipe(key, sizeof(key));
++        }
++        if (Cancelled(&turn)) continue;
++        if (reply.result == Wire::Result::Bound || reply.result == Wire::Result::Unbound ||
++            reply.result == Wire::Result::Pending) {
++            std::lock_guard lock(identity_mutex);
++            if (Cancelled(&turn)) continue;
++            if (!SaveGateLocked(reply.result == Wire::Result::Bound)) storage_error = true;
++        }
++
++        std::lock_guard lock(mutex);
++        if (Cancelled(&turn)) continue;
++        const auto now = esp_timer_get_time();
++        next = 0;
++        if (storage_error) {
++            dispensing = false;
++            Publish(Status::IdentityError);
++            continue;
++        }
++        switch (reply.result) {
++            case Wire::Result::Bound:
++                dispensing = false;
++                Publish(Status::Bound);
++                break;
++            case Wire::Result::Unbound:
++                issue_code = dispensing;
++                next = dispensing ? now + (start ? kPoll : 1) : 0;
++                Publish(dispensing ? Status::Checking : Status::Unbound);
++                break;
++            case Wire::Result::Pending: {
++                issue_code = false;
++                if (!dispensing) { Publish(Status::Unbound); break; }
++                // Server floors expires_in except in its last fraction of a
++                // second. Never display that final second or a late response.
++                const auto until = started + (reply.expires_in > 0 ? reply.expires_in - 1 : 0) * kSecond;
++                next = until > now ? std::min(until, now + kPoll) : now + kPoll;
++                if (until > now) Publish(Status::Pending, reply.code, until);
++                else Publish(Status::Checking);
++                break;
++            }
++            case Wire::Result::Offline:
++            case Wire::Result::Unavailable:
++                // Back off on an ambiguous response; status discovers a code
++                // already minted without charging another start quota.
++                if (start) issue_code = false;
++                next = dispensing ? now + kRetry : 0;
++                Publish(reply.result == Wire::Result::Offline ? Status::Offline : Status::Unavailable);
++                break;
++            case Wire::Result::RateLimited:
++                throttled_until = now + kBackoff;
++                next = throttled_until;
++                Publish(Status::RateLimited);
++                break;
++            case Wire::Result::Restricted:
++            case Wire::Result::Unsupported:
++                dispensing = false;
++                Publish(reply.result == Wire::Result::Restricted ? Status::Restricted : Status::Unsupported);
++                break;
++            case Wire::Result::Cancelled:
++                break;
++        }
++    }
++    vTaskDelete(nullptr);
++}
++
++void Request(bool start) {
++    const auto now = esp_timer_get_time();
++    ++epoch;
++    open = true;
++    dispensing = start;
++    issue_code = start;
++    next = throttled_until > now ? throttled_until : now + 1;
++    Publish(throttled_until > now ? Status::RateLimited : Status::Checking);
++    if (!worker) {
++        if (xTaskCreate(Worker, "gteacher_pair", 10240, nullptr, 3, &worker) != pdPASS) {
++            worker = nullptr;
++            Publish(Status::Unavailable);
++        }
++    } else {
++        xTaskNotifyGive(worker);
++    }
++}
++} // namespace
++
++void Open() {
++    std::lock_guard lock(mutex);
++    if (!open || (!dispensing && (view.status == Status::Offline || view.status == Status::Unavailable ||
++                                  view.status == Status::IdentityError))) Request(false);
++}
++
++void Start() {
++    std::lock_guard lock(mutex);
++    if (!open || view.status == Status::Bound || view.status == Status::Pending ||
++        (dispensing && view.status == Status::Checking)) return;
++    Request(true);
++}
++
++void Close() {
++    std::lock_guard lock(mutex);
++    if (!open) return;
++    ++epoch;
++    open = dispensing = false;
++    next = 0;
++    Publish(Status::Idle);
++    if (worker) xTaskNotifyGive(worker);
++}
++
++Snapshot Read() {
++    std::lock_guard lock(mutex);
++    auto copy = view;
++    if (copy.status == Status::Pending) {
++        const int64_t left = expires - esp_timer_get_time();
++        if (left <= 0) {
++            copy.status = Status::Checking;
++            Wipe(copy.code, sizeof(copy.code));
++        } else {
++            copy.remaining_seconds = (left + kSecond - 1) / kSecond;
++        }
++    }
++    return copy;
++}
++
++bool LoadBoundKey(char (&hex)[65]) {
++    Wipe(hex, sizeof(hex));
++    std::lock_guard lock(identity_mutex);
++    if (GetIdentity(false) != Identity::Ready || !identity.bound || marker_dirty) return false;
++    HexKey(hex);
++    return true;
++}
++
++void Invalidate() {
++    std::lock_guard identity_lock(identity_mutex);
++    {
++        std::lock_guard lock(mutex);
++        // A positive pairing status is weaker than model authorization.
++        // Cancel old status queries; don't immediately poll and re-enable.
++        ++epoch;
++        if (open) {
++            dispensing = issue_code = false;
++            next = 0;
++            Publish(Status::Unbound);
++        }
++    }
++    SaveGateLocked(false);
++}
++} // namespace GTeacherPairing
+diff --git a/main/display/screen/home_screen/g_teacher_pairing.h b/main/display/screen/home_screen/g_teacher_pairing.h
+new file mode 100644
+index 0000000..dff62a9
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_pairing.h
+@@ -0,0 +1,30 @@
++#pragma once
++
++#include <cstdint>
++
++namespace GTeacherPairing {
++
++enum class Status {
++    Idle, Checking, Unbound, Pending, Bound, Offline, Restricted,
++    RateLimited, Unavailable, IdentityError, Unsupported,
++};
++
++struct Snapshot {
++    Status status = Status::Idle;
++    uint32_t revision = 0;
++    char code[5]{};
++    uint16_t remaining_seconds = 0;
++};
++
++// Only the open, explicitly started parent settings view can issue or rotate codes.
++void Open();
++void Start();
++void Close();
++Snapshot Read();
++
++// These do not make network requests. Call off the display thread. "Bound"
++// is a local recording gate; only model-request authorizes a charge.
++bool LoadBoundKey(char (&hex)[65]);
++void Invalidate();
++
++} // namespace GTeacherPairing
+diff --git a/main/display/screen/home_screen/g_teacher_pairing_wire.cc b/main/display/screen/home_screen/g_teacher_pairing_wire.cc
+new file mode 100644
+index 0000000..ce76cfb
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_pairing_wire.cc
+@@ -0,0 +1,355 @@
++#include "g_teacher_pairing_wire.h"
++
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <string_view>
++
++#include "esp_crt_bundle.h"
++#include "esp_timer.h"
++#include "esp_tls.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/task.h"
++
++namespace g_teacher_pairing_wire {
++namespace {
++
++constexpr char kHost[] = "pie.meetlife.com.cn";
++constexpr char kPath[] = "/pi-api/api/devices/flashduck/pairing/";
++constexpr char kBodyPrefix[] = "{\"device_key\":\"";
++constexpr std::string_view kStatusSuffix = "\"}";
++constexpr std::string_view kStartSuffix = "\",\"device_name\":\"织界Pad1\"}";
++constexpr size_t kBodyKeyEnd = sizeof(kBodyPrefix) - 1 + 64;
++constexpr size_t kMaxBodyBytes = 256;
++constexpr size_t kMaxHeaderBytes = 4096;
++constexpr int64_t kBudgetUs = 8'000'000;
++constexpr int kConnectMs = 3500;
++
++bool Digit(char c) { return c >= '0' && c <= '9'; }
++bool Hex(char c) { return Digit(c) || (c >= 'a' && c <= 'f'); }
++bool Ows(char c) { return c == ' ' || c == '\t'; }
++char Lower(char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
++
++bool EqualFold(std::string_view a, std::string_view b) {
++    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
++        [](char x, char y) { return Lower(x) == Lower(y); });
++}
++
++std::string_view Trim(std::string_view s) {
++    while (!s.empty() && Ows(s.front())) s.remove_prefix(1);
++    while (!s.empty() && Ows(s.back())) s.remove_suffix(1);
++    return s;
++}
++
++bool TokenChar(char c) {
++    return Digit(c) || (Lower(c) >= 'a' && Lower(c) <= 'z') ||
++           std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
++}
++
++bool JsonMediaType(std::string_view value) {
++    const auto semi = value.find(';');
++    if (!EqualFold(Trim(value.substr(0, semi)), "application/json")) return false;
++    if (semi == value.npos) return true;
++    const auto param = Trim(value.substr(semi + 1));
++    const auto eq = param.find('=');
++    if (eq == param.npos || !EqualFold(Trim(param.substr(0, eq)), "charset")) return false;
++    const auto charset = Trim(param.substr(eq + 1));
++    return EqualFold(charset, "utf-8") || EqualFold(charset, "\"utf-8\"");
++}
++
++bool ParseSize(std::string_view s, unsigned base, size_t& out) {
++    if (s.empty() || s.size() > 8) return false;
++    size_t n = 0;
++    for (char c : s) {
++        const unsigned digit = Digit(c) ? c - '0' : base == 16 && Hex(Lower(c)) ? Lower(c) - 'a' + 10 : base;
++        if (digit >= base || n > (kMaxBodyBytes - digit) / base) return false;
++        n = n * base + digit;
++    }
++    out = n;
++    return true;
++}
++
++Reply Failure(Result result = Result::Unavailable) { return {result, {}, 0}; }
++
++// The response has a fixed two-level grammar. Do not allocate a JSON tree or
++// accept escapes, duplicates, additional fields or unknown state values.
++class Json {
++public:
++    explicit Json(std::string_view text) : text_(text) {}
++
++    Reply Parse() {
++        Reply out = Failure();
++        if (!Take('{') || String() != "data" || !Take(':') || !Take('{')) return out;
++        unsigned seen = 0;
++        do {
++            const auto field = String();
++            if (!Take(':')) return Failure();
++            if (field == "state" && !(seen & 1)) {
++                const auto state = String();
++                if (state == "unbound") out.result = Result::Unbound;
++                else if (state == "bound") out.result = Result::Bound;
++                else if (state == "pending") out.result = Result::Pending;
++                else return Failure();
++                seen |= 1;
++            } else if (field == "code" && !(seen & 2)) {
++                const auto code = String();
++                if (code.size() != 4 || !std::all_of(code.begin(), code.end(), Digit)) return Failure();
++                std::memcpy(out.code, code.data(), code.size());
++                seen |= 2;
++            } else if (field == "expires_in" && !(seen & 4)) {
++                SkipSpace();
++                if (text_.empty() || text_.front() == '0') return Failure();
++                size_t n = 0;
++                while (n < text_.size() && Digit(text_[n])) ++n;
++                size_t ttl = 0;
++                if (!ParseSize(text_.substr(0, n), 10, ttl) || ttl < 1 || ttl > 180) return Failure();
++                text_.remove_prefix(n);
++                out.expires_in = static_cast<uint16_t>(ttl);
++                seen |= 4;
++            } else {
++                return Failure();
++            }
++        } while (Take(','));
++        if (!Take('}') || !Take('}')) return Failure();
++        SkipSpace();
++        if (!text_.empty() || seen != (out.result == Result::Pending ? 7u : 1u)) return Failure();
++        return out;
++    }
++
++private:
++    void SkipSpace() {
++        while (!text_.empty() && (Ows(text_.front()) || text_.front() == '\r' || text_.front() == '\n')) {
++            text_.remove_prefix(1);
++        }
++    }
++    bool Take(char c) {
++        SkipSpace();
++        if (text_.empty() || text_.front() != c) return false;
++        text_.remove_prefix(1);
++        return true;
++    }
++    std::string_view String() {
++        if (!Take('"')) return {};
++        const auto end = text_.find('"');
++        if (end == text_.npos) return {};
++        const auto value = text_.substr(0, end);
++        text_.remove_prefix(end + 1);
++        // All accepted text values are compared to fixed ASCII words or four digits.
++        return value;
++    }
++    std::string_view text_;
++};
++
++void Wipe(char* p, size_t n) {
++    auto* v = static_cast<volatile char*>(p);
++    while (n-- != 0) *v++ = 0;
++}
++
++// A fresh verified TLS connection writes this request exactly once. WANT_IO
++// resumes the same handshake/read/write operation; it does not reconnect.
++class Connection {
++public:
++    Connection(Cancelled cancelled, void* context)
++        : cancelled_(cancelled), context_(context), deadline_(esp_timer_get_time() + kBudgetUs), tls_(esp_tls_init()) {}
++    Connection(const Connection&) = delete;
++    Connection& operator=(const Connection&) = delete;
++    ~Connection() { if (tls_) esp_tls_conn_destroy(tls_); }
++
++    bool Connect() {
++        if (!tls_) return Fail(Result::Unavailable);
++        esp_tls_cfg_t cfg{};
++        cfg.crt_bundle_attach = esp_crt_bundle_attach;
++        cfg.timeout_ms = kConnectMs;
++        cfg.non_block = true;
++        while (Check()) {
++            const int n = esp_tls_conn_new_async(kHost, sizeof(kHost) - 1, 443, &cfg, tls_);
++            if (!Check()) return false;
++            if (n == 1) return true;
++            if (n != 0) return Fail(Result::Offline);
++            Poll();
++        }
++        return false;
++    }
++
++    bool Write(const char* src, size_t size) {
++        while (size) {
++            if (!Check()) return false;
++            const auto n = esp_tls_conn_write(tls_, src, size);
++            if (!Check()) return false;
++            if (n > 0 && static_cast<size_t>(n) <= size) {
++                src += n;
++                size -= n;
++            } else if (WantIo(n)) {
++                Poll();
++            } else {
++                return Fail(Result::Offline);
++            }
++        }
++        return true;
++    }
++
++    bool Read(char* out, size_t n) {
++        while (n) {
++            if (!Check() || (begin_ == end_ && !Fill())) return false;
++            const size_t take = std::min(n, end_ - begin_);
++            std::memcpy(out, buffer_ + begin_, take);
++            begin_ += take;
++            out += take;
++            n -= take;
++        }
++        return true;
++    }
++
++    bool Line(char* buffer, size_t cap, std::string_view& line) {
++        for (size_t n = 0; n < cap; ++n) {
++            char c;
++            if (!Read(&c, 1)) return false;
++            if (c == '\r') {
++                if (!Read(&c, 1)) return false;
++                if (c != '\n') return Fail(Result::Unavailable);
++                line = {buffer, n};
++                return true;
++            }
++            if ((static_cast<unsigned char>(c) < 32 && c != '\t') || c == 127) return Fail(Result::Unavailable);
++            buffer[n] = c;
++        }
++        return Fail(Result::Unavailable);
++    }
++
++    bool Buffered() const { return begin_ != end_; }
++    Reply Error() const { return Failure(failure_); }
++    bool Check() {
++        if (cancelled_ && cancelled_(context_)) return Fail(Result::Cancelled);
++        return esp_timer_get_time() < deadline_ || Fail(Result::Offline);
++    }
++
++private:
++    static bool WantIo(ssize_t n) { return n == ESP_TLS_ERR_SSL_WANT_READ || n == ESP_TLS_ERR_SSL_WANT_WRITE; }
++    static void Poll() { vTaskDelay(std::max<TickType_t>(pdMS_TO_TICKS(20), 1)); }
++    bool Fail(Result result) { failure_ = result; return false; }
++    bool Fill() {
++        while (Check()) {
++            const auto n = esp_tls_conn_read(tls_, buffer_, sizeof(buffer_));
++            if (!Check()) return false;
++            if (n > 0 && static_cast<size_t>(n) <= sizeof(buffer_)) {
++                begin_ = 0;
++                end_ = static_cast<size_t>(n);
++                return true;
++            }
++            if (!WantIo(n)) return Fail(n == 0 ? Result::Unavailable : Result::Offline);
++            Poll();
++        }
++        return false;
++    }
++
++    Cancelled cancelled_;
++    void* context_;
++    int64_t deadline_;
++    esp_tls_t* tls_;
++    Result failure_ = Result::Unavailable;
++    char buffer_[512];
++    size_t begin_ = 0;
++    size_t end_ = 0;
++};
++
++Reply ReadReply(Connection& connection) {
++    char scratch[1024];
++    std::string_view line;
++    if (!connection.Line(scratch, sizeof(scratch), line)) return connection.Error();
++    if (line.size() < 12 || (line.substr(0, 9) != "HTTP/1.1 " && line.substr(0, 9) != "HTTP/1.0 ") ||
++        (line.size() > 12 && line[12] != ' ')) return Failure();
++    const auto status = line.substr(9, 3);
++    // No error body is needed. In particular, a proxy 404 means the route is
++    // unsupported; only a valid 200 body can change the local binding state.
++    if (status == "403") return Failure(Result::Restricted);
++    if (status == "429") return Failure(Result::RateLimited);
++    if (status == "404") return Failure(Result::Unsupported);
++    if (status != "200") return Failure();
++
++    size_t headers = line.size() + 2;
++    bool type = false;
++    bool length = false;
++    bool chunked = false;
++    size_t bytes = 0;
++    for (;;) {
++        if (!connection.Line(scratch, sizeof(scratch), line)) return connection.Error();
++        headers += line.size() + 2;
++        if (headers > kMaxHeaderBytes) return Failure();
++        if (line.empty()) break;
++        const auto colon = line.find(':');
++        if (colon == line.npos || colon == 0 || !std::all_of(line.begin(), line.begin() + colon, TokenChar)) return Failure();
++        const auto field = line.substr(0, colon);
++        const auto value = Trim(line.substr(colon + 1));
++        if (EqualFold(field, "content-type")) {
++            if (type || !JsonMediaType(value)) return Failure();
++            type = true;
++        } else if (EqualFold(field, "content-length")) {
++            if (length || !ParseSize(value, 10, bytes) || bytes == 0) return Failure();
++            length = true;
++        } else if (EqualFold(field, "transfer-encoding")) {
++            if (chunked || !EqualFold(value, "chunked")) return Failure();
++            chunked = true;
++        } else if (EqualFold(field, "content-encoding")) {
++            return Failure();
++        }
++    }
++    if (!type || length == chunked) return Failure();
++
++    char body[kMaxBodyBytes];
++    if (length) {
++        if (!connection.Read(body, bytes)) return connection.Error();
++    } else {
++        // Normal chunked framing is sufficient for this fixed JSON endpoint.
++        // Extensions and trailers aren't part of its response contract.
++        for (;;) {
++            if (!connection.Line(scratch, 8, line)) return connection.Error();
++            size_t chunk = 0;
++            if (!ParseSize(line, 16, chunk) || chunk > kMaxBodyBytes - bytes) return Failure();
++            if (chunk == 0) {
++                if (!connection.Line(scratch, 1, line)) return connection.Error();
++                if (!line.empty()) return Failure();
++                break;
++            }
++            if (!connection.Read(body + bytes, chunk)) return connection.Error();
++            bytes += chunk;
++            char end[2];
++            if (!connection.Read(end, sizeof(end))) return connection.Error();
++            if (end[0] != '\r' || end[1] != '\n') return Failure();
++        }
++    }
++    if (connection.Buffered()) return Failure();
++    return Json({body, bytes}).Parse();
++}
++
++}  // namespace
++
++Reply Query(bool start, const char (&key)[65], Cancelled cancelled, void* context) {
++    if (cancelled && cancelled(context)) return Failure(Result::Cancelled);
++    if (key[64] != '\0' || !std::all_of(key, key + 64, Hex)) return Failure();
++
++    Connection connection(cancelled, context);
++    if (!connection.Connect()) return connection.Error();
++    const auto suffix = start ? kStartSuffix : kStatusSuffix;
++    const size_t body_bytes = kBodyKeyEnd + suffix.size();
++    char headers[320];
++    // The Pad's Newlib Nano formatter does not support the z length modifier.
++    const int n = std::snprintf(headers, sizeof(headers),
++        "POST %s%s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\n"
++        "Accept: application/json\r\nAccept-Encoding: identity\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
++        kPath, start ? "start" : "status", kHost, static_cast<unsigned>(body_bytes));
++    if (n <= 0 || static_cast<size_t>(n) >= sizeof(headers)) return Failure();
++    if (!connection.Write(headers, static_cast<size_t>(n))) return connection.Error();
++
++    char body[kBodyKeyEnd + kStartSuffix.size()];
++    std::memcpy(body, kBodyPrefix, sizeof(kBodyPrefix) - 1);
++    std::memcpy(body + sizeof(kBodyPrefix) - 1, key, 64);
++    std::memcpy(body + kBodyKeyEnd, suffix.data(), suffix.size());
++    const bool written = connection.Write(body, body_bytes);
++    Wipe(body, sizeof(body));
++    if (!written) return connection.Error();
++
++    const auto result = ReadReply(connection);
++    return connection.Check() ? result : connection.Error();
++}
++
++}  // namespace g_teacher_pairing_wire
+diff --git a/main/display/screen/home_screen/g_teacher_pairing_wire.h b/main/display/screen/home_screen/g_teacher_pairing_wire.h
+new file mode 100644
+index 0000000..48ee1f7
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_pairing_wire.h
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <cstdint>
++
++namespace g_teacher_pairing_wire {
++
++enum class Result { Unbound, Pending, Bound, Cancelled, Offline, Restricted, RateLimited, Unavailable, Unsupported };
++
++struct Reply {
++    Result result;
++    char code[5];
++    uint16_t expires_in;
++};
++
++using Cancelled = bool (*)(void*);
++
++// Call off the UI thread. One fixed HTTPS POST; no redirect or automatic retry.
++Reply Query(bool start, const char (&key)[65], Cancelled cancelled, void* context);
++
++}  // namespace g_teacher_pairing_wire
+diff --git a/main/display/screen/home_screen/g_teacher_screen.cc b/main/display/screen/home_screen/g_teacher_screen.cc
+new file mode 100644
+index 0000000..a697afc
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_screen.cc
+@@ -0,0 +1,545 @@
++#include "g_teacher_screen.h"
++
++#include <atomic>
++#include <cstdio>
++#include <cstring>
++#include <memory>
++#include <new>
++
++#include "assets/lang_config.h"
++#include "boot_key_handler.h"
++#include "fontpack_lvgl.h"
++#include "g_teacher_pairing.h"
++#include "g_teacher_voice.h"
++#include "ota_confirm_dialog/ota_confirm_dialog.h"
++#include "ota_upgrade_screen/ota_upgrade_screen.h"
++#include "screen_common.h"
++#include "standby_screen/standby_screen.h"
++#include "vk_key_handler.h"
++
++namespace {
++const char* Local(const char* zh, const char* en) {
++    return std::strcmp(Lang::CODE, "en-US") == 0 ? en : zh;
++}
++
++enum class Page { Home, Menu, Duck, Projects, Next, Cards, Sample, Parents };
++using PairStatus = GTeacherPairing::Status;
++enum class PairAction { None, Start, RetryStatus, RetryStart };
++
++struct PairView {
++    lv_obj_t* status = nullptr;
++    lv_obj_t* guide = nullptr;
++    lv_obj_t* code = nullptr;
++    lv_obj_t* countdown = nullptr;
++    lv_obj_t* button = nullptr;
++    lv_obj_t* button_label = nullptr;
++    const char* status_text = nullptr;
++    const char* guide_text = nullptr;
++    char shown_code[5]{};
++    uint16_t shown_seconds = 0;
++    PairAction action = PairAction::None;
++    bool open = false;
++    bool started = false;
++};
++
++struct View {
++    lv_obj_t* body;
++    int top;
++    lv_obj_t* direction = nullptr;
++    int side = 0;
++    int amount = 2;
++    Page page = Page::Home;
++    lv_obj_t* voice_status = nullptr;
++    lv_obj_t* transcript = nullptr;
++    lv_timer_t* voice_timer = nullptr;
++    uint32_t voice_revision = UINT32_MAX;
++    PairView pairing{};
++};
++
++View* active_view = nullptr;  // LVGL only
++std::atomic<uint32_t> active_epoch{0};
++std::atomic<bool> leaving{true};
++std::atomic<bool> pairing_window{false};
++
++bool IsObscured() {
++    return StandbyScreen::IsActive() || OtaConfirmDialog::IsActive() || OtaUpgradeScreen::IsActive();
++}
++
++const char* VoiceStatus(GTeacherVoice::Status status) {
++    using Status = GTeacherVoice::Status;
++    switch (status) {
++        case Status::Idle: return Local("长按实体 AI 键，松手后发送。", "Hold the physical AI button; release to send.");
++        case Status::Starting: return Local("正在打开麦克风…", "Opening microphone…");
++        case Status::Recording: return Local("正在录音，松手后发送。", "Recording. Release to send.");
++        case Status::Limit: return Local("录音已停止，松手后发送。", "Recording stopped. Release to send.");
++        case Status::Sending: return Local("正在识别并生成回答…", "Recognizing speech and preparing a reply…");
++        case Status::Playing: return Local("正在播放回答…", "Playing the reply…");
++        case Status::Done: return Local("播放结束。可再次长按 AI 键。", "Finished. Hold AI again to speak.");
++        case Status::TooShort: return Local("没有录到足够的语音，请重按。", "Recording too short. Please try again.");
++        case Status::NotBound: return Local("请先在菜单的家长设置绑定。", "Bind this device in Menu > Parent settings first.");
++        case Status::BindingUnavailable: return Local("暂时无法确认绑定，请稍后再试。", "Binding could not be confirmed. Try again shortly.");
++        case Status::QuotaLimited: return Local("余额不足或语音用量受限，请家长检查。", "Balance or voice usage limit reached. Ask a parent to check.");
++        case Status::Offline: return Local("请先连接 Wi-Fi，再长按 AI 键。", "Connect to Wi-Fi, then hold the AI button again.");
++        case Status::Unavailable: return Local("暂时无法使用音频，请稍后再试。", "Audio is unavailable. Try again shortly.");
++        case Status::Busy: return Local("上一请求正在结束，请稍后重按。", "Previous request is closing. Try again shortly.");
++        case Status::Failed: return Local("语音请求未完成，请检查网络后再试。", "Voice request failed. Check the network and try again.");
++        case Status::Unsupported: return Local("此回答需要设备工具，试用版不执行。", "This reply requires a device tool; the trial does not run it.");
++    }
++    return "";
++}
++
++void RefreshVoice(View& view) {
++    if (!view.voice_status) return;
++    const auto voice = GTeacherVoice::Read();
++    if (view.voice_revision == voice.revision) return;
++    view.voice_revision = voice.revision;
++    lv_label_set_text(view.voice_status, VoiceStatus(voice.status));
++    lv_label_set_text(view.transcript, voice.transcript);
++}
++
++void SetPairText(lv_obj_t* label, const char*& cached, const char* next) {
++    if (cached == next) return;
++    cached = next;
++    lv_label_set_text(label, next);
++}
++
++void PaintPairing(PairView& ui, const GTeacherPairing::Snapshot& state) {
++    const char* status = "";
++    const char* guide = "";
++    const char* code = "";
++    uint16_t seconds = 0;
++    PairAction action = PairAction::None;
++    const char* billed = Local("绑定后，语音用量计入绑定账号。", "Voice usage is billed to the linked account.");
++    switch (state.status) {
++        case PairStatus::Idle:
++            break;
++        case PairStatus::Checking:
++            status = ui.started ? Local("正在获取绑定码…", "Getting a binding code…")
++                                : Local("正在查询绑定状态…", "Checking binding status…");
++            break;
++        case PairStatus::Unbound:
++            status = Local("尚未绑定家长账号。", "No parent account is bound.");
++            guide = billed;
++            action = PairAction::Start;
++            break;
++        case PairStatus::Pending:
++            status = Local("等待家长输入绑定码。", "Waiting for a parent to enter the code.");
++            guide = Local("网页「我的设备」中，\n把下方数字填入「赛博鸭绑定码」。",
++                          "Open My Devices (我的设备).\nEnter this code under 赛博鸭绑定码.");
++            if (state.remaining_seconds > 0 && state.code[4] == '\0' &&
++                state.code[0] >= '0' && state.code[0] <= '9' &&
++                state.code[1] >= '0' && state.code[1] <= '9' &&
++                state.code[2] >= '0' && state.code[2] <= '9' &&
++                state.code[3] >= '0' && state.code[3] <= '9') {
++                code = state.code;
++                seconds = state.remaining_seconds;
++            }
++            break;
++        case PairStatus::Bound:
++            status = Local("已绑定家长账号。", "A parent account is bound.");
++            guide = billed;
++            break;
++        case PairStatus::Offline:
++            status = Local("设备未联网，请先连接 Wi-Fi。", "Device offline. Connect to Wi-Fi first.");
++            action = ui.started ? PairAction::RetryStart : PairAction::RetryStatus;
++            break;
++        case PairStatus::Restricted:
++            status = Local("该设备暂不允许绑定。", "This device is not allowed to bind.");
++            break;
++        case PairStatus::RateLimited:
++            status = Local("操作过于频繁，请稍等。", "Too many attempts. Please wait.");
++            break;
++        case PairStatus::Unavailable:
++            status = Local("暂时无法确认绑定状态。", "Binding could not be confirmed.");
++            action = ui.started ? PairAction::RetryStart : PairAction::RetryStatus;
++            break;
++        case PairStatus::IdentityError:
++            status = Local("无法读取设备身份，请联系支持。", "Device identity unavailable. Contact support.");
++            break;
++        case PairStatus::Unsupported:
++            status = Local("此固件暂不支持设备绑定。", "This firmware does not support device binding.");
++            break;
++    }
++    SetPairText(ui.status, ui.status_text, status);
++    SetPairText(ui.guide, ui.guide_text, guide);
++    if (std::strcmp(ui.shown_code, code) != 0) {
++        // Always overwrite all old digits, including when the code is cleared.
++        std::memset(ui.shown_code, 0, sizeof(ui.shown_code));
++        if (*code) std::memcpy(ui.shown_code, code, 4);
++        lv_label_set_text(ui.code, ui.shown_code);
++    }
++    if (ui.shown_seconds != seconds) {
++        ui.shown_seconds = seconds;
++        char text[64]{};
++        if (seconds != 0) {
++            std::snprintf(text, sizeof(text), Local("%u 秒后自动换码", "New code in %u sec"),
++                          static_cast<unsigned>(seconds));
++        }
++        lv_label_set_text(ui.countdown, text);
++    }
++    if (ui.action != action) {
++        ui.action = action;
++        if (action == PairAction::None) {
++            lv_obj_add_flag(ui.button, LV_OBJ_FLAG_HIDDEN);
++        } else {
++            const char* text = Local("获取绑定码", "Get binding code");
++            if (action == PairAction::RetryStatus) text = Local("重查绑定状态", "Check binding again");
++            if (action == PairAction::RetryStart) text = Local("重试获取绑定码", "Try again for a code");
++            lv_label_set_text(ui.button_label, text);
++            lv_obj_clear_flag(ui.button, LV_OBJ_FLAG_HIDDEN);
++        }
++    }
++}
++
++void ClosePairing(PairView& ui, bool redraw = true) {
++    if (!ui.open) return;
++    GTeacherPairing::Close();
++    ui.open = false;
++    ui.started = false;
++    if (redraw) PaintPairing(ui, {PairStatus::Idle, 0, {}, 0});
++}
++
++void RefreshPairing(PairView& ui) {
++    if (ui.open) {
++        const auto state = GTeacherPairing::Read();
++        if (state.status != PairStatus::Idle) {
++            PaintPairing(ui, state);
++            return;
++        }
++        // Power/OTA may close the worker from outside LVGL between two ticks.
++        ui.started = false;
++    }
++    GTeacherPairing::Open();
++    ui.open = true;
++    PaintPairing(ui, GTeacherPairing::Read());
++}
++
++void ScreenTick(lv_timer_t* timer) {
++    auto& view = *static_cast<View*>(lv_timer_get_user_data(timer));
++    if (&view != active_view) return;
++    if (leaving.load(std::memory_order_acquire) || IsObscured()) {
++        ClosePairing(view.pairing);
++        return;
++    }
++    if (view.page == Page::Home) {
++        GTeacherVoice::Poll();
++        RefreshVoice(view);
++    } else if (view.page == Page::Parents) {
++        RefreshPairing(view.pairing);
++    }
++}
++
++void Deactivate(View& view, bool deleting = false) {
++    if (&view != active_view) return;
++    leaving.store(true, std::memory_order_release);
++    active_epoch.fetch_add(1, std::memory_order_acq_rel);
++    pairing_window.store(false, std::memory_order_release);
++    ClosePairing(view.pairing, !deleting);
++    GTeacherVoice::Cancel();
++    active_view = nullptr;
++    if (view.voice_timer) lv_timer_delete(view.voice_timer);
++    view.voice_timer = nullptr;
++}
++
++void ExitToDesktop(lv_event_t*) {
++    if (active_view) Deactivate(*active_view);
++    ScreenRequestHome();
++}
++
++bool OnVk(const char* key) {
++    if (key && std::strcmp(key, "vk_home") == 0) {
++        leaving.store(true, std::memory_order_release);
++        GTeacherVoice::Cancel();
++    }
++    return false;  // Keep the factory navigation policy.
++}
++
++struct OpenHold { uint32_t epoch; uint32_t hold; };
++
++void StartQueued(void* arg) {
++    std::unique_ptr<OpenHold> pending(static_cast<OpenHold*>(arg));
++    if (active_epoch.load(std::memory_order_acquire) == pending->epoch) GTeacherScreen::StartHeld(pending->hold);
++}
++
++bool OnBootLongPress() {
++    const auto epoch = active_epoch.load(std::memory_order_acquire);
++    const auto hold = BootKey_GetHoldId();
++    if (hold == 0 || leaving.load(std::memory_order_acquire) ||
++        pairing_window.load(std::memory_order_acquire)) return true;
++    auto* pending = new (std::nothrow) OpenHold{epoch, hold};
++    if (pending && !ScreenLvAsyncUrgent(StartQueued, pending)) delete pending;
++    return true;
++}
++
++void Show(View& view, Page page);
++
++template <Page Destination>
++void Go(lv_event_t* event) {
++    Show(*static_cast<View*>(lv_event_get_user_data(event)), Destination);
++}
++
++lv_obj_t* Label(View& view, const char* text, int y) {
++    auto* label = lv_label_create(view.body);
++    lv_obj_set_width(label, LV_PCT(88));
++    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
++    lv_label_set_text(label, text);
++    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, view.top + y);
++    return label;
++}
++
++lv_obj_t* Button(View& view, const char* text, int width, int height,
++                 lv_align_t align, int x, int y, lv_event_cb_t click, lv_obj_t** text_obj = nullptr) {
++    auto* button = lv_button_create(view.body);
++    lv_obj_set_size(button, width, height);
++    lv_obj_align(button, align, x, y);
++    lv_obj_set_style_bg_color(button, lv_color_white(), 0);
++    lv_obj_set_style_border_color(button, lv_color_black(), 0);
++    lv_obj_set_style_border_width(button, 2, 0);
++    lv_obj_set_style_radius(button, 16, 0);
++    lv_obj_set_style_shadow_width(button, 0, 0);
++    lv_obj_set_style_pad_all(button, 6, 0);
++    lv_obj_set_style_text_color(button, lv_color_black(), 0);
++    auto* label = lv_label_create(button);
++    lv_obj_set_width(label, LV_PCT(100));
++    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
++    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
++    lv_obj_set_style_text_font(label, fontpack_lv_font_ui(), 0);
++    lv_label_set_text(label, text);
++    lv_obj_center(label);
++    if (click) lv_obj_add_event_cb(button, click, LV_EVENT_CLICKED, &view);
++    if (text_obj) *text_obj = label;
++    return button;
++}
++
++void Header(View& view, const char* title, lv_event_cb_t back = nullptr,
++            const char* action = nullptr, lv_event_cb_t click = nullptr) {
++    constexpr int kInset = 24;
++    constexpr int kNavWidth = 72;
++    constexpr int kGap = 8;
++    constexpr int kButtonHeight = 60;
++    const int button_y = view.top + 20;
++    Button(view, Local("退出", "Exit"), kNavWidth, kButtonHeight, LV_ALIGN_TOP_LEFT,
++           kInset, button_y, ExitToDesktop);
++    if (back) {
++        Button(view, Local("返回", "Back"), kNavWidth, kButtonHeight, LV_ALIGN_TOP_LEFT,
++               kInset + kNavWidth + kGap, button_y, back);
++    }
++    auto* heading = lv_label_create(view.body);
++    lv_label_set_text(heading, title);
++    const int heading_x = kInset + (back ? 2 : 1) * (kNavWidth + kGap);
++    lv_obj_align(heading, LV_ALIGN_TOP_LEFT, heading_x, view.top + 37);
++    if (action) Button(view, action, 192, kButtonHeight, LV_ALIGN_TOP_RIGHT, -kInset, button_y, click);
++    auto* rule = lv_obj_create(view.body);
++    lv_obj_remove_style_all(rule);
++    lv_obj_clear_flag(rule, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(rule, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_set_size(rule, LV_PCT(88), 2);
++    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
++    lv_obj_set_style_bg_color(rule, lv_color_black(), 0);
++    lv_obj_align(rule, LV_ALIGN_TOP_MID, 0, view.top + 94);
++}
++
++void Tile(View& view, const char* text, int y, lv_event_cb_t click) {
++    Button(view, text, LV_PCT(88), 88, LV_ALIGN_TOP_MID, 0, view.top + y, click);
++}
++
++void UpdateDirection(View& view) {
++    const char* directions[] = {Local("向左看", "Look left"), Local("稍向左", "Slightly left"),
++                                Local("回正", "Center"), Local("稍向右", "Slightly right"),
++                                Local("向右看", "Look right")};
++    lv_label_set_text(view.direction, directions[2 + view.side * view.amount]);
++}
++
++template <int Side, int Amount = 0>
++void Turn(lv_event_t* event) {
++    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
++    if constexpr (Amount == 0) view.side = Side;
++    else view.amount = Amount;
++    UpdateDirection(view);
++}
++
++void Duck(View& view) {
++    Header(view, Local("玩小鸭", "Play with the duck"), Go<Page::Menu>);
++    Label(view, Local("练习模式 · 未连接小鸭", "Practice mode · No duck connected"), 128);
++    view.side = 0;
++    view.amount = 2;
++    view.direction = lv_label_create(view.body);
++    lv_obj_align(view.direction, LV_ALIGN_TOP_MID, 0, view.top + 197);
++    UpdateDirection(view);
++    constexpr int w = 140;
++    constexpr int h = 72;
++    const int top = view.top + 262;
++    Button(view, Local("大幅", "Wide turn"), w, h, LV_ALIGN_TOP_MID, 0, top, Turn<0, 2>);
++    Button(view, Local("向左看", "Look left"), w, h, LV_ALIGN_TOP_MID, -150, top + 82, Turn<-1>);
++    Button(view, Local("回正", "Center"), w, h, LV_ALIGN_TOP_MID, 0, top + 82, Turn<0>);
++    Button(view, Local("向右看", "Look right"), w, h, LV_ALIGN_TOP_MID, 150, top + 82, Turn<1>);
++    Button(view, Local("小幅", "Slight turn"), w, h, LV_ALIGN_TOP_MID, 0, top + 164, Turn<0, 1>);
++}
++
++void PairButtonClicked(lv_event_t* event) {
++    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
++    if (&view != active_view || view.page != Page::Parents || !view.pairing.open ||
++        leaving.load(std::memory_order_acquire) || IsObscured()) return;
++    auto& ui = view.pairing;
++    // Re-read immediately: a displayed retry can become stale as the worker recovers.
++    const auto clicked_action = ui.action;
++    PaintPairing(ui, GTeacherPairing::Read());
++    if (ui.action != clicked_action) return;
++    switch (ui.action) {
++        case PairAction::None:
++            return;
++        case PairAction::RetryStatus:
++            GTeacherPairing::Open();
++            break;
++        case PairAction::Start:
++        case PairAction::RetryStart:
++            ui.started = true;
++            GTeacherPairing::Start();
++            break;
++    }
++    PaintPairing(ui, GTeacherPairing::Read());
++}
++
++void Parents(View& view) {
++    Header(view, Local("家长设置", "Parent settings"), Go<Page::Menu>);
++    auto& ui = view.pairing;
++    ui.status = Label(view, "", 110);
++    ui.guide = Label(view, "", 163);
++    ui.code = Label(view, "", 235);
++    ui.countdown = Label(view, "", 283);
++    for (auto* label : {ui.status, ui.guide, ui.code, ui.countdown}) {
++        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
++    }
++    if (auto* font = fontpack_lv_font_get(30, 2)) lv_obj_set_style_text_font(ui.code, font, 0);
++    ui.button = Button(view, "", LV_PCT(80), 64, LV_ALIGN_TOP_MID, 0, view.top + 230,
++                       PairButtonClicked, &ui.button_label);
++    lv_obj_add_flag(ui.button, LV_OBJ_FLAG_HIDDEN);
++    if (&view == active_view && !leaving.load(std::memory_order_acquire) && !IsObscured()) {
++        RefreshPairing(ui);
++    }
++}
++
++void Show(View& view, Page page) {
++    const bool was_parents = view.page == Page::Parents;
++    const bool is_parents = page == Page::Parents;
++    if (&view == active_view) {
++        if (view.page == Page::Home && page != Page::Home) GTeacherVoice::Cancel();
++        if (was_parents != is_parents) {
++            // No queued or newly pressed AI hold may cross a pairing boundary.
++            if (is_parents) pairing_window.store(true, std::memory_order_release);
++            active_epoch.fetch_add(1, std::memory_order_acq_rel);
++            if (was_parents) pairing_window.store(false, std::memory_order_release);
++        }
++    }
++    if (was_parents) ClosePairing(view.pairing);
++    view.page = page;
++    lv_obj_clean(view.body);
++    view.direction = nullptr;
++    view.voice_status = nullptr;
++    view.transcript = nullptr;
++    view.pairing = {};
++    switch (page) {
++        case Page::Home: {
++            Header(view, GTeacherScreen::Name(), nullptr, Local("菜单", "Menu"), Go<Page::Menu>);
++            Label(view, Local("按住 AI 键说话", "Hold AI to speak"), 142);
++            Label(view, Local("松手后上传录音并直接回答，不先确认转写。", "Releasing sends the recording for an answer without first confirming the transcript."), 208);
++            view.voice_status = lv_label_create(view.body);
++            lv_obj_set_width(view.voice_status, LV_PCT(88));
++            lv_obj_set_height(view.voice_status, 96);
++            lv_label_set_long_mode(view.voice_status, LV_LABEL_LONG_DOT);
++            lv_obj_align(view.voice_status, LV_ALIGN_TOP_MID, 0, view.top + 334);
++            view.transcript = lv_label_create(view.body);
++            lv_obj_set_width(view.transcript, LV_PCT(88));
++            lv_obj_set_height(view.transcript, 200);
++            lv_label_set_long_mode(view.transcript, LV_LABEL_LONG_DOT);
++            lv_obj_align(view.transcript, LV_ALIGN_TOP_MID, 0, view.top + 438);
++            view.voice_revision = UINT32_MAX;
++            RefreshVoice(view);
++            break;
++        }
++        case Page::Menu:
++            Header(view, Local("菜单", "Menu"), Go<Page::Home>,
++                   Local("家长设置", "Parent settings"), Go<Page::Parents>);
++            Tile(view, Local("玩小鸭", "Play with the duck"), 128, Go<Page::Duck>);
++            Tile(view, Local("我的项目", "My projects"), 234, Go<Page::Projects>);
++            break;
++        case Page::Duck:
++            Duck(view);
++            break;
++        case Page::Projects:
++            Header(view, Local("我的项目", "My projects"), Go<Page::Menu>);
++            Tile(view, Local("接着做", "Keep building"), 128, Go<Page::Next>);
++            Tile(view, Local("项目卡", "Project cards"), 234, Go<Page::Cards>);
++            break;
++        case Page::Next:
++            Header(view, Local("接着做", "Keep building"), Go<Page::Projects>);
++            Label(view, Local("还没有回复。", "No replies yet."), 128);
++            break;
++        case Page::Cards:
++            Header(view, Local("项目卡", "Project cards"), Go<Page::Projects>);
++            Label(view, Local("示例卡片", "Sample cards"), 128);
++            Tile(view, Local("纸桥", "Paper bridge"), 190, Go<Page::Sample>);
++            break;
++        case Page::Sample:
++            Header(view, Local("纸桥", "Paper bridge"), Go<Page::Cards>);
++            Label(view, Local("把纸折成波浪形，搭在两本书中间。试着放上一枚硬币，看看纸桥会不会弯。",
++                              "Fold a sheet of paper into a zigzag and lay it across two books. Add a coin and see whether the bridge bends."), 128);
++            break;
++        case Page::Parents:
++            Parents(view);
++            break;
++    }
++}
++}  // namespace
++
++const char* GTeacherScreen::Name() { return Local("G 老师", "G Teacher"); }
++
++lv_obj_t* GTeacherScreen::Create() {
++    auto* screen = lv_obj_create(nullptr);
++    lv_obj_set_style_bg_color(screen, lv_color_white(), 0);
++    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
++    lv_obj_set_style_text_color(screen, lv_color_black(), 0);
++    lv_obj_set_style_text_font(screen, fontpack_lv_font_ui(), 0);
++    lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
++    const auto status = ScreenCreateStatusBar(screen);
++    auto* body = lv_obj_create(screen);
++    lv_obj_remove_style_all(body);
++    lv_obj_clear_flag(body, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_set_size(body, LV_PCT(100), LV_PCT(100));
++    lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, 0);
++    auto* view = new View{body, status.height};
++    lv_obj_add_event_cb(screen, [](lv_event_t* event) {
++        auto& current = *static_cast<View*>(lv_event_get_user_data(event));
++        if (active_view) Deactivate(*active_view);
++        active_view = &current;
++        active_epoch.fetch_add(1, std::memory_order_acq_rel);
++        pairing_window.store(current.page == Page::Parents, std::memory_order_release);
++        current.voice_timer = lv_timer_create(ScreenTick, 40, &current);
++        leaving.store(current.voice_timer == nullptr, std::memory_order_release);
++        RefreshVoice(current);
++    }, LV_EVENT_SCREEN_LOADED, view);
++    lv_obj_add_event_cb(screen, [](lv_event_t* event) {
++        Deactivate(*static_cast<View*>(lv_event_get_user_data(event)));
++    }, LV_EVENT_SCREEN_UNLOAD_START, view);
++    lv_obj_add_event_cb(screen, [](lv_event_t* event) {
++        auto* current = static_cast<View*>(lv_event_get_user_data(event));
++        Deactivate(*current, true);
++        delete current;
++    }, LV_EVENT_DELETE, view);
++    Show(*view, Page::Home);
++    VkKeyScreenDesc keys{GTeacherScreen::Create};
++    keys.on_key = OnVk;
++    keys.on_key_long_press = OnVk;
++    keys.on_boot_long_press = OnBootLongPress;
++    VkKey_AttachScreen(screen, "g_teacher", keys);
++    return screen;
++}
++
++void GTeacherScreen::StartHeld(uint32_t hold) {
++    if (!active_view || leaving.load(std::memory_order_acquire) || IsObscured() ||
++        active_view->page == Page::Parents || hold == 0 || BootKey_GetHoldId() != hold) return;
++    if (active_view->page != Page::Home) Show(*active_view, Page::Home);
++    GTeacherVoice::Begin(hold);
++    RefreshVoice(*active_view);
++}
+diff --git a/main/display/screen/home_screen/g_teacher_screen.h b/main/display/screen/home_screen/g_teacher_screen.h
+new file mode 100644
+index 0000000..2239e09
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_screen.h
+@@ -0,0 +1,12 @@
++#pragma once
++
++#include <cstdint>
++
++#include "lvgl.h"
++
++namespace GTeacherScreen {
++const char* Name();
++lv_obj_t* Create();
++// LVGL thread only; requires a live hold and ignores it while pairing is open.
++void StartHeld(uint32_t hold);
++}
+diff --git a/main/display/screen/home_screen/g_teacher_voice.cc b/main/display/screen/home_screen/g_teacher_voice.cc
+new file mode 100644
+index 0000000..07318ac
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_voice.cc
+@@ -0,0 +1,270 @@
++#include "g_teacher_voice.h"
++
++#include "application.h"
++#include "board.h"
++#include "boot_key_handler.h"
++#include "g_teacher_audio.h"
++#include "g_teacher_dr01.h"
++#include "g_teacher_pairing.h"
++
++#include <atomic>
++#include <cstring>
++#include <memory>
++#include <mutex>
++#include <new>
++
++#include <esp_heap_caps.h>
++#include <freertos/FreeRTOS.h>
++#include <freertos/task.h>
++
++namespace GTeacherVoice {
++namespace {
++constexpr char kModelAlias[] = "fast";
++constexpr size_t kMinSamples = 1600;  // 100 ms after the long-press threshold
++constexpr size_t kMaxSamples = 8 * 16000;
++constexpr size_t kWavHeader = 44;
++
++struct DeviceKey {
++    char hex[65]{};
++    ~DeviceKey() { for (volatile char& c : hex) c = 0; }
++};
++
++struct Job {
++    uint32_t generation;
++    g_teacher_audio::Capture capture;
++    g_teacher_dr01::Response response;
++    g_teacher_dr01::Error result = g_teacher_dr01::Error::kCancelled;
++};
++
++std::mutex mutex;
++std::atomic<uint32_t> generation{0};
++uint32_t hold_id = 0;
++bool audio_owned = false;
++bool worker_busy = false;
++bool finish_scheduled = false;
++Snapshot state;
++std::unique_ptr<Job> ready;
++
++AudioService& Audio() { return Application::GetInstance().GetAudioService(); }
++
++void Set(Status status) {
++    state.status = status;
++    ++state.revision;
++}
++
++bool IsHeld(void* hold) {
++    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hold)) == BootKey_GetHoldId();
++}
++
++bool IsCancelled(void* turn) {
++    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(turn)) != generation.load(std::memory_order_acquire);
++}
++
++bool ApplicationCanUseAudio() {
++    auto& app = Application::GetInstance();
++    return app.IsBootReady() && !app.IsXiaozhiVoiceActive() && app.GetDeviceState() == kDeviceStateIdle;
++}
++
++void Put16(uint8_t* out, uint16_t n) {
++    out[0] = n & 255u;
++    out[1] = n >> 8;
++}
++
++void Put32(uint8_t* out, uint32_t n) {
++    Put16(out, n & 65535u);
++    Put16(out + 2, n >> 16);
++}
++
++struct HeapFree { void operator()(uint8_t* p) const { heap_caps_free(p); } };
++
++void Request(Job& job) {
++    const auto key = reinterpret_cast<void*>(static_cast<uintptr_t>(job.generation));
++    if (IsCancelled(key)) return;
++    if (!Board::GetInstance().IsNetworkReady()) {
++        job.result = g_teacher_dr01::Error::kNetwork;
++        return;
++    }
++    DeviceKey device;
++    if (!GTeacherPairing::LoadBoundKey(device.hex)) {
++        job.result = g_teacher_dr01::Error::kDeviceNotBound;
++        return;
++    }
++    const size_t samples = job.capture.samples;
++    const size_t pcm_bytes = samples * 2;
++    std::unique_ptr<uint8_t[], HeapFree> wav(static_cast<uint8_t*>(
++        heap_caps_malloc(kWavHeader + pcm_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
++    if (!wav) {
++        job.result = g_teacher_dr01::Error::kOutOfMemory;
++        return;
++    }
++    std::memcpy(wav.get(), "RIFF\0\0\0\0WAVEfmt ", 16);
++    Put32(wav.get() + 4, 36 + pcm_bytes);
++    Put32(wav.get() + 16, 16);
++    Put16(wav.get() + 20, 1);      // PCM
++    Put16(wav.get() + 22, 1);      // mono
++    Put32(wav.get() + 24, 16000);
++    Put32(wav.get() + 28, 32000);
++    Put16(wav.get() + 32, 2);
++    Put16(wav.get() + 34, 16);
++    std::memcpy(wav.get() + 36, "data", 4);
++    Put32(wav.get() + 40, pcm_bytes);
++    for (size_t i = 0; i < samples; ++i) Put16(wav.get() + kWavHeader + i * 2, job.capture.pcm[i]);
++    job.capture = {};
++    const g_teacher_dr01::Request request{
++        device.hex, wav.get(), kWavHeader + pcm_bytes,
++        IsCancelled, key, kModelAlias,
++    };
++    job.result = g_teacher_dr01::TranscribeAndReply(request, job.response);
++    if (job.result == g_teacher_dr01::Error::kDeviceNotBound) GTeacherPairing::Invalidate();
++}
++
++void Worker(void* arg) {
++    {
++        std::unique_ptr<Job> job(static_cast<Job*>(arg));
++        Request(*job);
++        std::lock_guard lock(mutex);
++        if (job->generation == generation.load(std::memory_order_relaxed)) ready = std::move(job);
++        worker_busy = false;
++    }
++    vTaskDelete(nullptr);
++}
++
++// Both Application audio entry points run on the application task, not in LVGL or the network worker.
++void StartOnApp(uint32_t turn) {
++    std::unique_lock lock(mutex);
++    const auto current = [turn] {
++        return turn == generation.load(std::memory_order_relaxed) && state.status == Status::Starting;
++    };
++    if (!current()) return;
++    const auto key = reinterpret_cast<void*>(static_cast<uintptr_t>(hold_id));
++    if (!IsHeld(key)) { Set(Status::TooShort); return; }
++    if (!ApplicationCanUseAudio()) { Set(Status::Unavailable); return; }
++    lock.unlock();
++    DeviceKey device;
++    const bool bound = GTeacherPairing::LoadBoundKey(device.hex);
++    const bool online = Board::GetInstance().IsNetworkReady();
++    lock.lock();
++    if (!current()) return;
++    if (!IsHeld(key)) { Set(Status::TooShort); return; }
++    if (!bound) { Set(Status::NotBound); return; }
++    if (!online) { Set(Status::Offline); return; }
++    lock.unlock();
++    Application::GetInstance().EnsureAudioServiceRunning();
++    lock.lock();
++    if (!current()) return;
++    if (!IsHeld(key)) { Set(Status::TooShort); return; }
++    if (g_teacher_audio::BeginCapture(Audio(), IsHeld, key) != g_teacher_audio::Result::Ok) {
++        Set(Status::Unavailable);
++        return;
++    }
++    audio_owned = true;
++    Set(Status::Recording);
++}
++
++void FinishOnApp(uint32_t turn) {
++    std::lock_guard lock(mutex);
++    if (turn != generation.load(std::memory_order_relaxed) || !ready || ready->generation != turn) return;
++    auto job = std::move(ready);
++    using Error = g_teacher_dr01::Error;
++    switch (job->result) {
++        case Error::kNeedsContinuation: Set(Status::Unsupported); return;
++        case Error::kDeviceNotBound: Set(Status::NotBound); return;
++        case Error::kBindingUnavailable:
++        case Error::kUnauthorized: Set(Status::BindingUnavailable); return;
++        case Error::kBillingDenied:
++        case Error::kRateLimited: Set(Status::QuotaLimited); return;
++        case Error::kNetwork:
++            Set(Board::GetInstance().IsNetworkReady() ? Status::Failed : Status::Offline);
++            return;
++        default: break;
++    }
++    if (job->result != g_teacher_dr01::Error::kOk) { Set(Status::Failed); return; }
++    if (!ApplicationCanUseAudio()) { Set(Status::Unavailable); return; }
++    const auto& r = job->response;
++    if (r.text_size() >= sizeof(state.transcript) || !r.text() || !r.audio_size()) {
++        Set(Status::Failed);
++        return;
++    }
++    if (g_teacher_audio::Play(Audio(), r.audio(), r.audio_size()) != g_teacher_audio::Result::Ok) {
++        Set(Status::Unavailable);
++        return;
++    }
++    audio_owned = true;
++    std::memcpy(state.transcript, r.text(), r.text_size());
++    state.transcript[r.text_size()] = 0;
++    Set(Status::Playing);
++}
++}  // namespace
++
++void Begin(uint32_t hold) {
++    if (hold == 0 || BootKey_GetHoldId() != hold) return;
++    uint32_t turn;
++    {
++        std::lock_guard lock(mutex);
++        if (BootKey_GetHoldId() != hold || hold == hold_id ||
++            state.status == Status::Starting || state.status == Status::Recording ||
++            state.status == Status::Limit || state.status == Status::Sending || state.status == Status::Playing) return;
++        if (worker_busy) { Set(Status::Busy); return; }
++        hold_id = hold;
++        state.transcript[0] = 0;
++        turn = generation.fetch_add(1, std::memory_order_acq_rel) + 1;
++        Set(Status::Starting);
++    }
++    Application::GetInstance().Schedule([turn] { StartOnApp(turn); });
++}
++
++void Poll() {
++    std::lock_guard lock(mutex);
++    if (state.status == Status::Starting && BootKey_GetHoldId() != hold_id) {
++        Set(Status::TooShort);
++    } else if ((state.status == Status::Recording || state.status == Status::Limit) && BootKey_GetHoldId() != hold_id) {
++        g_teacher_audio::StopCapture(Audio());
++        g_teacher_audio::Capture capture{};
++        const auto rc = g_teacher_audio::TakeCapture(Audio(), capture);
++        audio_owned = false;
++        if (rc != g_teacher_audio::Result::Ok || capture.samples < kMinSamples || capture.samples > kMaxSamples) {
++            Set(rc == g_teacher_audio::Result::Empty || rc == g_teacher_audio::Result::Ok ?
++                Status::TooShort : Status::Unavailable);
++            return;
++        }
++        const auto turn = generation.load(std::memory_order_relaxed);
++        auto* job = new (std::nothrow) Job{turn, std::move(capture), {},
++                                          g_teacher_dr01::Error::kCancelled};
++        if (!job) { Set(Status::Unavailable); return; }
++        if (xTaskCreate(Worker, "gteacher_dr01", 12288, job, 3, nullptr) != pdPASS) {
++            delete job;
++            Set(Status::Unavailable);
++            return;
++        }
++        worker_busy = true;
++        finish_scheduled = false;
++        Set(Status::Sending);
++    } else if (state.status == Status::Recording && !g_teacher_audio::IsCapturing(Audio())) {
++        Set(Status::Limit);
++    } else if (state.status == Status::Sending && ready && !finish_scheduled) {
++        const auto turn = generation.load(std::memory_order_relaxed);
++        finish_scheduled = true;
++        Application::GetInstance().Schedule([turn] { FinishOnApp(turn); });
++    } else if (state.status == Status::Playing && !g_teacher_audio::IsPlaying(Audio())) {
++        audio_owned = false;
++        Set(Status::Done);
++    }
++}
++
++Snapshot Read() {
++    std::lock_guard lock(mutex);
++    return state;
++}
++
++void Cancel() {
++    std::lock_guard lock(mutex);
++    generation.fetch_add(1, std::memory_order_acq_rel);
++    // A queued long-press from underneath an overlay must not resurrect this turn.
++    if (const auto pressed = BootKey_GetHoldId()) hold_id = pressed;
++    if (audio_owned) g_teacher_audio::Cancel(Audio());
++    audio_owned = false;
++    ready.reset();
++    state.transcript[0] = 0;
++    Set(Status::Idle);
++}
++}  // namespace GTeacherVoice
+diff --git a/main/display/screen/home_screen/g_teacher_voice.h b/main/display/screen/home_screen/g_teacher_voice.h
+new file mode 100644
+index 0000000..7431c31
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_voice.h
+@@ -0,0 +1,25 @@
++#pragma once
++
++#include <cstdint>
++
++namespace GTeacherVoice {
++
++enum class Status {
++    Idle, Starting, Recording, Limit, Sending, Playing, Done, TooShort,
++    NotBound, BindingUnavailable, QuotaLimited, Offline, Unavailable, Busy, Failed, Unsupported,
++};
++
++struct Snapshot {
++    Status status = Status::Idle;
++    uint32_t revision = 0;
++    char transcript[513]{};
++};
++
++// Called from the display thread. The hold must still be the original debounced BOOT hold.
++void Begin(uint32_t hold);
++void Poll();
++Snapshot Read();
++// Also safe from power callbacks. Invalidates any in-flight request before releasing audio.
++void Cancel();
++
++}  // namespace GTeacherVoice
+diff --git a/main/display/screen/home_screen/home_screen.cc b/main/display/screen/home_screen/home_screen.cc
+index 578bf1f..236d354 100644
+--- a/main/display/screen/home_screen/home_screen.cc
++++ b/main/display/screen/home_screen/home_screen.cc
+@@ -5,7 +5,11 @@
+ #include "home_apps_slash.h"
+ #include "home_card_style.h"
+ #include "home_screen/home_hero.h"
+-#include "assistant_screen/assistant_screen.h"
++#include "g_teacher_screen.h"
++#include "boot_key_handler.h"
++#include "standby_screen/standby_screen.h"
++#include "ota_confirm_dialog/ota_confirm_dialog.h"
++#include "ota_upgrade_screen/ota_upgrade_screen.h"
+ #include "assets/lang_config.h"
+ #include "book_screen/book_screen.h"
+ #include "cloud_screen/cloud_screen.h"
+@@ -33,7 +37,6 @@ bool Home_gray_dither_ready = false;
+ 
+ 
+     const char *Home_AppNameTask() { return Lang::Strings::HOME_APP_TASK; }
+-    const char *Home_AppNameAssistant() { return Lang::Strings::HOME_APP_ASSISTANT; }
+     const char *Home_AppNameBook() { return Lang::Strings::HOME_APP_BOOK; }
+     const char *Home_AppNameWallpaper() { return Lang::Strings::HOME_APP_WALLPAPER; }
+     const char *Home_AppNameCloud() { return Lang::Strings::HOME_APP_CLOUD; }
+@@ -41,7 +44,7 @@ bool Home_gray_dither_ready = false;
+ 
+     extern const AppEntry kApps[] = {
+         {"A:ic_app_home_task.spng", Home_AppNameTask, TaskScreen::Create},
+-        {"A:ic_app_home_teacher.spng", Home_AppNameAssistant, AssistantScreen::Create},
++        {"A:ic_app_home_teacher.spng", GTeacherScreen::Name, GTeacherScreen::Create},
+         {"A:ic_app_home_book.spng", Home_AppNameBook, BookScreen::Create},
+         {"A:ic_app_home_wallpaper.spng", Home_AppNameWallpaper, WallpaperScreen::Create},
+         {"A:ic_app_home_cloud.spng", Home_AppNameCloud, CloudScreen::Create},
+@@ -52,7 +55,7 @@ bool Home_gray_dither_ready = false;
+     extern const AppEntry kSlashApps[] = {
+         {"A:ic_app_home_book.spng", Home_AppNameBook, BookScreen::Create},
+         {"A:ic_app_home_wallpaper.spng", Home_AppNameWallpaper, WallpaperScreen::Create},
+-        {"A:ic_app_home_teacher.spng", Home_AppNameAssistant, AssistantScreen::Create},
++        {"A:ic_app_home_teacher.spng", GTeacherScreen::Name, GTeacherScreen::Create},
+         {"A:ic_app_home_task.spng", Home_AppNameTask, TaskScreen::Create},
+         {"A:ic_app_home_cloud.spng", Home_AppNameCloud, CloudScreen::Create},
+         {"A:ic_app_home_setting.spng", Home_AppNameSettings, SettingsScreen::Create},
+@@ -206,11 +209,23 @@ int Home_PageCount()
+         return VkPageRepeatOnPressUp(key);
+     }
+ 
+-    // BOOT 长按快捷进百问（仍按住则 hold-through 聆听）；短按进待机改走电源键
++    // Transfer only the original still-held gesture to G Teacher. A later press cannot revive it.
++    static void OpenGTeacherFromHome(void *arg)
++    {
++        const auto hold = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(arg));
++        if (hold && BootKey_GetHoldId() == hold && Home_scr && lv_screen_active() == Home_scr &&
++            !StandbyScreen::IsActive() && !OtaConfirmDialog::IsActive() && !OtaUpgradeScreen::IsActive()) {
++            ScreenNavigateTo(GTeacherScreen::Create);
++            GTeacherScreen::StartHeld(hold);
++        }
++    }
++
+     bool Home_OnBootLongPress()
+     {
+-        ESP_LOGI(TAG, "boot long -> assistant (hold-through PTT if still pressed)");
+-        AssistantScreen::RequestOpen();
++        if (const auto hold = BootKey_GetHoldId()) {
++            auto* arg = reinterpret_cast<void*>(static_cast<uintptr_t>(hold));
++            if (!ScreenLvAsyncUrgent(OpenGTeacherFromHome, arg)) ScreenLvAsync(OpenGTeacherFromHome, arg);
++        }
+         return true;
+     }
+ 
+diff --git a/main/display/screen/home_screen/home_screen_priv.h b/main/display/screen/home_screen/home_screen_priv.h
+index c52b3a8..a2b9285 100644
+--- a/main/display/screen/home_screen/home_screen_priv.h
++++ b/main/display/screen/home_screen/home_screen_priv.h
+@@ -80,8 +80,6 @@ const lv_image_dsc_t* Home_GrayDitherImg();
+ void Home_ApplyCardStyle(lv_obj_t* cell, int style);
+ /** @brief 应用名：清单 */
+ const char* Home_AppNameTask();
+-/** @brief 应用名：百问 */
+-const char* Home_AppNameAssistant();
+ /** @brief 应用名：书库 */
+ const char* Home_AppNameBook();
+ /** @brief 应用名：壁纸 */
+diff --git a/main/display/screen/home_screen/home_screen_ui.h b/main/display/screen/home_screen/home_screen_ui.h
+index 3a19ed4..1d03c1b 100644
+--- a/main/display/screen/home_screen/home_screen_ui.h
++++ b/main/display/screen/home_screen/home_screen_ui.h
+@@ -4,7 +4,7 @@
+ 
+ /** @brief 盖板键短按翻应用页 */
+ bool Home_OnVkKey(const char* key);
+-/** @brief BOOT 长按快捷进百问 */
++/** @brief BOOT 长按快捷进 G 老师（不录音） */
+ bool Home_OnBootLongPress();
+ /** @brief 应用页连翻步进 */
+ bool HomePageRepeatStep(int page_delta);
+@@ -34,8 +34,6 @@ int Home_PageCount();
+ const lv_image_dsc_t* Home_GrayDitherImg();
+ /** @brief 应用名：清单 */
+ const char* Home_AppNameTask();
+-/** @brief 应用名：百问 */
+-const char* Home_AppNameAssistant();
+ /** @brief 应用名：书库 */
+ const char* Home_AppNameBook();
+ /** @brief 应用名：壁纸 */
+diff --git a/main/display/screen/ota_confirm_dialog/ota_confirm_dialog.cc b/main/display/screen/ota_confirm_dialog/ota_confirm_dialog.cc
+index b96892a..21777bd 100644
+--- a/main/display/screen/ota_confirm_dialog/ota_confirm_dialog.cc
++++ b/main/display/screen/ota_confirm_dialog/ota_confirm_dialog.cc
+@@ -2,6 +2,8 @@
+ 
+ #include "fontpack_lvgl.h"
+ #include "haptic_feedback.h"
++#include "home_screen/g_teacher_voice.h"
++#include "home_screen/g_teacher_pairing.h"
+ #include "ota_upgrade_screen/ota_upgrade_screen.h"
+ #include "screen_common.h"
+ #include "standby_screen/standby_screen.h"
+@@ -322,6 +324,8 @@ bool BeginShow(const char* current_version, const char* new_version, OtaConfirmD
+     }
+ 
+     s_input_locked.store(true, std::memory_order_release);
++    GTeacherPairing::Close();
++    GTeacherVoice::Cancel();
+     const uint32_t gen = s_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+     s_sync.gen = gen;
+     s_sync.mode = mode;
+diff --git a/main/display/screen/ota_upgrade_screen/ota_upgrade_screen.cc b/main/display/screen/ota_upgrade_screen/ota_upgrade_screen.cc
+index bf86a9d..5acada3 100644
+--- a/main/display/screen/ota_upgrade_screen/ota_upgrade_screen.cc
++++ b/main/display/screen/ota_upgrade_screen/ota_upgrade_screen.cc
+@@ -1,6 +1,8 @@
+ #include "ota_upgrade_screen/ota_upgrade_screen.h"
+ 
+ #include "fontpack_lvgl.h"
++#include "home_screen/g_teacher_voice.h"
++#include "home_screen/g_teacher_pairing.h"
+ #include "standby_screen/standby_screen.h"
+ 
+ #include <atomic>
+@@ -334,6 +336,8 @@ static bool WaitSem(SemaphoreHandle_t sem, uint32_t timeout_ms) {
+ bool OtaUpgradeScreen::Show(const char* current_version, const char* new_version) {
+     // 先锁键，再建 UI：即使建页失败也不应让用户乱点
+     s_input_locked.store(true, std::memory_order_release);
++    GTeacherPairing::Close();
++    GTeacherVoice::Cancel();
+     const uint32_t gen = s_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+     s_pending_percent.store(0, std::memory_order_release);
+     s_last_prog_ui_us.store(0, std::memory_order_release);
+diff --git a/main/display/screen/standby_screen/standby_screen.cc b/main/display/screen/standby_screen/standby_screen.cc
+index ffa3713..a89078d 100644
+--- a/main/display/screen/standby_screen/standby_screen.cc
++++ b/main/display/screen/standby_screen/standby_screen.cc
+@@ -10,6 +10,8 @@
+ #include "book_screen/book_screen.h"
+ #include "bq27220_gauge.h"
+ #include "display_orient.h"
++#include "home_screen/g_teacher_voice.h"
++#include "home_screen/g_teacher_pairing.h"
+ #include "lv_adapter_display.h"
+ #include "power_policy.h"
+ #include "task_screen/task_screen.h"
+@@ -141,6 +143,8 @@ void StandbyScreen::Show() {
+         ESP_LOGW(TAG, "show: no active screen");
+         return;
+     }
++    GTeacherPairing::Close();
++    GTeacherVoice::Cancel();
+     ESP_LOGI(TAG, "show overlay on screen=%p", static_cast<void*>(under));
+     EnsureStandbyPortrait();
+ 
+diff --git a/partitions/v1/16m.csv b/partitions/v1/16m.csv
+index 4e0c0ea..54b6008 100644
+--- a/partitions/v1/16m.csv
++++ b/partitions/v1/16m.csv
+@@ -9,3 +9,4 @@ ota_1,     app,  ota_1,    0x580000, 5M,
+ resources, data, spiffs,   0xa80000, 400K,
+ font_data, data, 0x40,     0xae4000, 5M,
+ coredump,  data, coredump, 0xfe4000, 64K,
++gteacher_cfg, data, nvs,  0xff4000, 48K,
+diff --git a/main/display/screen/settings_screen/settings_screen.cc b/main/display/screen/settings_screen/settings_screen.cc
+index c8fe079..37c6549 100644
+--- a/main/display/screen/settings_screen/settings_screen.cc
++++ b/main/display/screen/settings_screen/settings_screen.cc
+@@ -54,7 +54,6 @@ static const char* TabNameTheme() { return Lang::Strings::SETTINGS_TAB_THEME; }
+ static const char* TabNameLanguage() { return Lang::Strings::SETTINGS_TAB_LANGUAGE; }
+ static const char* TabNameHaptic() { return Lang::Strings::SETTINGS_TAB_HAPTIC; }
+ static const char* TabNamePower() { return Lang::Strings::SETTINGS_TAB_POWER; }
+-static const char* TabNameConversation() { return Lang::Strings::SETTINGS_TAB_CONVERSATION; }
+ static const char* TabNameStorage() { return Lang::Strings::SETTINGS_TAB_STORAGE; }
+ static const char* TabNameBluetooth() { return Lang::Strings::SETTINGS_TAB_BLUETOOTH; }
+ static const char* TabNameTest() { return Lang::Strings::SETTINGS_TAB_TEST; }
+@@ -68,7 +67,6 @@ static constexpr SettingsTabEntry kTabs[] = {
+     {SettingsTab::kLanguage, TabNameLanguage},
+     {SettingsTab::kHaptic, TabNameHaptic},
+     {SettingsTab::kPower, TabNamePower},
+-    {SettingsTab::kConversation, TabNameConversation},
+     {SettingsTab::kStorage, TabNameStorage},
+     {SettingsTab::kBluetooth, TabNameBluetooth},
+     {SettingsTab::kTest, TabNameTest},
+diff --git a/main/api_endpoints.h b/main/api_endpoints.h
+index a91c78f..87784f4 100644
+--- a/main/api_endpoints.h
++++ b/main/api_endpoints.h
+@@ -118,28 +118,23 @@ inline std::string AsrAudioRecordsUrl(const char* original_name) {
+     return base + original_name;
+ }
+ 
++inline constexpr char kFlashDuckChecklistBase[] =
++    "https://pie.meetlife.com.cn/pi-api/api/devices/flashduck/checklist";
++
+ inline std::string ChecklistItemsAllUrl() {
+-    return Url(kChecklistItemsAll);
++    return kFlashDuckChecklistBase;
+ }
+ 
+ inline std::string ChecklistItemUrl(const char* item_id) {
+-    std::string base = Url(kChecklistItemPrefix);
+-    if (base.empty()) {
+-        return base;
+-    }
+     if (item_id == nullptr || item_id[0] == '\0') {
+-        return base;
++        return std::string();
+     }
+-    return base + item_id;
++    return std::string(kFlashDuckChecklistBase) + "/" + item_id;
+ }
+ 
+-// POST /items/{id}/complete
+ inline std::string ChecklistItemCompleteUrl(const char* item_id) {
+-    std::string base = ChecklistItemUrl(item_id);
+-    if (base.empty() || kChecklistItemCompleteSuffix[0] == '\0') {
+-        return std::string();
+-    }
+-    return base + kChecklistItemCompleteSuffix;
++    const std::string base = ChecklistItemUrl(item_id);
++    return base.empty() ? std::string() : base + "/complete";
+ }
+ 
+ inline std::string WeatherLatestUrl() {
+diff --git a/main/application.cc b/main/application.cc
+index bfe9241..66bae6f 100644
+--- a/main/application.cc
++++ b/main/application.cc
+@@ -1296,13 +1296,13 @@ void Application::Start() {
+     // 开机未连上：勿 EnsureNetworkReady 再空等（会硬占网续扫）
+     // 配网 SoftAP / 4G 未真正上网时 IsNetworkReady=false，一律跳过联网任务
+     if (board.IsNetworkReady() && !board.IsWifiConfigMode()) {
++        TaskScreen::EnsureCacheSynced();
+         if (api::HasHost()) {
+-            TaskScreen::EnsureCacheSynced();
+             // sync 仅 POST：等 warmup 缓存就绪后组包，不再扫盘 Peek
+             reader::book_progress_sync::RequestBootReport();
+             device_wifi_location::RequestBootReport();
+         } else {
+-            ESP_LOGI(TAG, "skip boot checklist/book sync/wifi-loc: cloud endpoints blank");
++            ESP_LOGI(TAG, "skip book sync/wifi-loc: cloud endpoints blank");
+         }
+     } else {
+         ESP_LOGW(TAG, "skip boot checklist/book sync/wifi-loc: network not ready");
+diff --git a/main/display/screen/checklist_cache.cc b/main/display/screen/checklist_cache.cc
+index 95ad82e..e0b1283 100644
+--- a/main/display/screen/checklist_cache.cc
++++ b/main/display/screen/checklist_cache.cc
+@@ -27,6 +27,14 @@ static bool EnsureStorageLocked()
+     return s_items != nullptr;
+ }
+ 
++void checklist_cache_clear(void)
++{
++    std::lock_guard<std::mutex> lock(s_mu);
++    s_count = 0;
++    s_ready = false;
++    s_writing = false;
++}
++
+ void checklist_cache_begin(void)
+ {
+     std::lock_guard<std::mutex> lock(s_mu);
+@@ -59,10 +67,10 @@ bool checklist_cache_append(const char* id, const char* title, const char* statu
+ void checklist_cache_end(void)
+ {
+     std::lock_guard<std::mutex> lock(s_mu);
+-    s_writing = false;
+-    if (s_items != nullptr) {
++    if (s_writing && s_items != nullptr) {
+         s_ready = true;
+     }
++    s_writing = false;
+ }
+ 
+ bool checklist_cache_ready(void)
+diff --git a/main/display/screen/checklist_cache.h b/main/display/screen/checklist_cache.h
+index ccf7df5..5eb2b77 100644
+--- a/main/display/screen/checklist_cache.h
++++ b/main/display/screen/checklist_cache.h
+@@ -24,6 +24,9 @@ typedef struct {
+ /** @brief 清空缓存并开始写入（条目建议放 SPIRAM） */
+ void checklist_cache_begin(void);
+ 
++// Drop data after binding authorization is revoked.
++void checklist_cache_clear(void);
++
+ /** @brief 追加一条缓存项；超出上限时忽略并返回 false */
+ bool checklist_cache_append(const char* id, const char* title, const char* status,
+                             const char* plan_date, const char* plan_time);
+diff --git a/main/display/screen/task_screen/task_cache.cc b/main/display/screen/task_screen/task_cache.cc
+index fbe18c5..ea9647d 100644
+--- a/main/display/screen/task_screen/task_cache.cc
++++ b/main/display/screen/task_screen/task_cache.cc
+@@ -3,10 +3,11 @@
+ 
+ #include "task_cache.h"
+ #include "api_endpoints.h"
+-#include "api_http.h"
++#include "task_checklist_http.h"
+ #include "assets/lang_config.h"
+ #include "board.h"
+ #include "checklist_cache.h"
++#include "../home_screen/g_teacher_pairing.h"
+ #include "power_policy.h"
+ #include "screen_common.h"
+ 
+@@ -66,13 +67,13 @@ void Task_ApplyFromCache() {
+ 
+ bool Task_ParseItemsJson(const std::string& body, std::vector<TaskItem>& out, std::string& err) {
+     out.clear();
+-    cJSON* root = cJSON_Parse(body.c_str());
++    cJSON* root = cJSON_ParseWithOpts(body.c_str(), nullptr, true);
+     if (root == nullptr) {
+         err = Lang::Strings::TASK_PARSE_FAIL;
+         return false;
+     }
+     cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
+-    if (!cJSON_IsNumber(code) || code->valueint != 0) {
++    if (!cJSON_IsNumber(code) || code->valuedouble != 0) {
+         cJSON* msg = cJSON_GetObjectItemCaseSensitive(root, "msg");
+         if (cJSON_IsString(msg) && msg->valuestring != nullptr) {
+             err = msg->valuestring;
+@@ -96,9 +97,13 @@ bool Task_ParseItemsJson(const std::string& body, std::vector<TaskItem>& out, st
+         }
+         cJSON* id = cJSON_GetObjectItemCaseSensitive(it, "id");
+         cJSON* title = cJSON_GetObjectItemCaseSensitive(it, "title");
+-        if (!cJSON_IsString(id) || id->valuestring == nullptr ||
+-            !cJSON_IsString(title) || title->valuestring == nullptr) {
+-            continue;
++        if (!cJSON_IsString(id) || !task_checklist::ValidID(id->valuestring) ||
++            !cJSON_IsString(title) || title->valuestring == nullptr || title->valuestring[0] == '\0' ||
++            std::strlen(title->valuestring) >= sizeof(TaskItem::title)) {
++            err = Lang::Strings::TASK_DATA_FORMAT_ERR;
++            out.clear();
++            cJSON_Delete(root);
++            return false;
+         }
+         TaskItem item;
+         strlcpy(item.id, id->valuestring, sizeof(item.id));
+@@ -113,11 +118,14 @@ bool Task_ParseItemsJson(const std::string& body, std::vector<TaskItem>& out, st
+             strlcpy(item.plan_time, plan_time->valuestring, sizeof(item.plan_time));
+         }
+         cJSON* status = cJSON_GetObjectItemCaseSensitive(it, "status");
+-        if (cJSON_IsString(status) && status->valuestring != nullptr) {
+-            strlcpy(item.status, status->valuestring, sizeof(item.status));
+-        } else {
+-            strlcpy(item.status, "pending", sizeof(item.status));
++        if (!cJSON_IsString(status) || !status->valuestring ||
++            (std::strcmp(status->valuestring, "pending") != 0 && std::strcmp(status->valuestring, "done") != 0)) {
++            err = Lang::Strings::TASK_DATA_FORMAT_ERR;
++            out.clear();
++            cJSON_Delete(root);
++            return false;
+         }
++        strlcpy(item.status, status->valuestring, sizeof(item.status));
+         out.push_back(item);
+     }
+     cJSON_Delete(root);
+@@ -127,48 +135,42 @@ bool Task_ParseItemsJson(const std::string& body, std::vector<TaskItem>& out, st
+ bool Task_HttpJson(const char* method, const std::string& url, std::string& body_out,
+               std::string& err_out) {
+     body_out.clear();
+-    if (url.empty()) {
+-        err_out = "api not configured";
+-        ESP_LOGI(TAG, "skip checklist http: cloud endpoints blank");
++    esp_http_client_method_t request;
++    if (!task_checklist::SelectMethod(method, url, request)) {
++        err_out = Lang::Strings::TASK_INVALID;
+         return false;
+     }
+-    // 短时联网：等 WiFi → 请求；返回后 Release，WiFi 板可再 pause
+     PowerNeedHold hold_net(PowerNeed::OtaDownload);
+-
+     if (!Board::GetInstance().EnsureNetworkReady()) {
+         err_out = Lang::Strings::TASK_NET_NOT_READY;
+         return false;
+     }
+-    auto network = Board::GetInstance().GetNetwork();
+-    if (network == nullptr) {
+-        err_out = Lang::Strings::TASK_NO_NETWORK;
++    char device_key[65] = {};
++    if (!GTeacherPairing::LoadBoundKey(device_key)) {
++        checklist_cache_clear();
++        err_out = "device not bound";
+         return false;
+     }
+-    auto http = network->CreateHttp(0);
+-    if (http == nullptr) {
+-        err_out = Lang::Strings::TASK_CONN_FAIL;
++    int status = 0;
++    const bool received = task_checklist::Request(request, url, device_key, kHttpTimeoutMs, status, body_out);
++    if (status == 401 || status == 403) {
++        checklist_cache_clear();
++        err_out = "device not bound";
+         return false;
+     }
+-    http->SetTimeout(kHttpTimeoutMs);
+-    api::ApplyCommonHeaders(http);
+-    // 空 POST/PUT 必须 SetContent("")，否则 HttpClient 走 chunked 且不发结束块，服务端一直等 body
+-    if (method != nullptr &&
+-        (std::strcmp(method, "POST") == 0 || std::strcmp(method, "PUT") == 0)) {
+-        http->SetContent(std::string());
+-    }
+-    api::LogHttpRequest(TAG, method, url);
+-    if (!http->Open(method, url)) {
++    if (!received || status != 200) {
+         err_out = Lang::Strings::TASK_REQUEST_FAIL;
+-        api::LogHttpResponse(TAG, -1, err_out);
+         return false;
+     }
+-    const int status = http->GetStatusCode();
+-    body_out = http->ReadAll();
+-    http->Close();
+-    api::LogHttpResponse(TAG, status, api::RedactClawUrlsForLog(body_out));
+-    if (status < 200 || status >= 300) {
+-        err_out = body_out.empty() ? ("HTTP " + std::to_string(status)) : Lang::Strings::TASK_REQUEST_FAIL;
+-        return false;
++    if (request != HTTP_METHOD_GET) {
++        auto* root = cJSON_ParseWithOpts(body_out.c_str(), nullptr, true);
++        const auto* code = root ? cJSON_GetObjectItemCaseSensitive(root, "code") : nullptr;
++        const bool success = cJSON_IsNumber(code) && code->valuedouble == 0;
++        cJSON_Delete(root);
++        if (!success) {
++            err_out = Lang::Strings::TASK_API_ERROR;
++            return false;
++        }
+     }
+     return true;
+ }
+@@ -179,6 +181,7 @@ void Task_AsyncApplyFetch(void* p) {
+     Task_State().busy.store(false);
+     if (!msg->ok) {
+         if (Task_State().screen_alive) {
++            if (!checklist_cache_ready()) Task_ApplyFromCache();
+             const char* err = msg->err[0] != '\0' ? msg->err : Lang::Strings::TASK_LOAD_FAIL;
+             if (Task_State().items.empty()) {
+                 // 空列表：只在中间显示一条，勿叠「暂无待办」+「网络未就绪」
+@@ -225,6 +228,7 @@ void Task_AsyncApplyDelete(void* p) {
+         return;
+     }
+     if (!msg->ok) {
++        if (!checklist_cache_ready()) Task_ApplyFromCache();
+         Task_SetStatusText(msg->err[0] != '\0' ? msg->err : Lang::Strings::TASK_DELETE_FAIL, true);
+         delete msg;
+         return;
+@@ -250,6 +254,7 @@ void Task_AsyncApplyComplete(void* p) {
+         return;
+     }
+     if (!msg->ok) {
++        if (!checklist_cache_ready()) Task_ApplyFromCache();
+         Task_SetStatusText(msg->err[0] != '\0' ? msg->err : Lang::Strings::TASK_COMPLETE_FAIL, true);
+         delete msg;
+         return;
+@@ -305,22 +310,6 @@ void Task_DeleteTask(void* arg) {
+     std::string body;
+     std::string err;
+     bool ok = Task_HttpJson("DELETE", api::ChecklistItemUrl(id), body, err);
+-    if (ok && !body.empty()) {
+-        cJSON* root = cJSON_Parse(body.c_str());
+-        if (root != nullptr) {
+-            cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
+-            if (!cJSON_IsNumber(code) || code->valueint != 0) {
+-                ok = false;
+-                cJSON* m = cJSON_GetObjectItemCaseSensitive(root, "msg");
+-                if (cJSON_IsString(m) && m->valuestring != nullptr) {
+-                    err = m->valuestring;
+-                } else {
+-                    err = Lang::Strings::TASK_DELETE_FAIL;
+-                }
+-            }
+-            cJSON_Delete(root);
+-        }
+-    }
+     if (!ok && err.empty()) {
+         err = Lang::Strings::TASK_DELETE_FAIL;
+     }
+@@ -349,22 +338,6 @@ void Task_CompleteTask(void* arg) {
+     std::string body;
+     std::string err;
+     bool ok = Task_HttpJson("POST", api::ChecklistItemCompleteUrl(id), body, err);
+-    if (ok && !body.empty()) {
+-        cJSON* root = cJSON_Parse(body.c_str());
+-        if (root != nullptr) {
+-            cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
+-            if (!cJSON_IsNumber(code) || code->valueint != 0) {
+-                ok = false;
+-                cJSON* m = cJSON_GetObjectItemCaseSensitive(root, "msg");
+-                if (cJSON_IsString(m) && m->valuestring != nullptr) {
+-                    err = m->valuestring;
+-                } else {
+-                    err = Lang::Strings::TASK_COMPLETE_FAIL;
+-                }
+-            }
+-            cJSON_Delete(root);
+-        }
+-    }
+     if (!ok && err.empty()) {
+         err = Lang::Strings::TASK_COMPLETE_FAIL;
+     }
+diff --git a/main/display/screen/task_screen/task_list.cc b/main/display/screen/task_screen/task_list.cc
+index 3ff6542..f43e229 100644
+--- a/main/display/screen/task_screen/task_list.cc
++++ b/main/display/screen/task_screen/task_list.cc
+@@ -2,6 +2,7 @@
+ #include "task_screen_priv.h"
+ 
+ #include "task_list.h"
++#include "checklist_cache.h"
+ #include "api_endpoints.h"
+ #include "api_http.h"
+ #include "assets/lang_config.h"
+@@ -168,6 +169,12 @@ void Task_AsyncApplyBatch(void* p) {
+         delete msg;
+         return;
+     }
++    if (!checklist_cache_ready()) {
++        Task_ApplyFromCache();
++        Task_SetStatusText(msg->err[0] ? msg->err : Lang::Strings::TASK_BATCH_FAIL, true);
++        delete msg;
++        return;
++    }
+     if (msg->ok_n > 0) {
+         if (msg->op == BatchOp::kDelete) {
+             for (int i = 0; i < msg->ok_n; ++i) {
+@@ -219,22 +226,6 @@ bool Task_BatchHttpOne(BatchOp op, const char* id, std::string& err) {
+     } else {
+         ok = Task_HttpJson("POST", api::ChecklistItemCompleteUrl(id), body, err);
+     }
+-    if (ok && !body.empty()) {
+-        cJSON* root = cJSON_Parse(body.c_str());
+-        if (root != nullptr) {
+-            cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
+-            if (!cJSON_IsNumber(code) || code->valueint != 0) {
+-                ok = false;
+-                cJSON* m = cJSON_GetObjectItemCaseSensitive(root, "msg");
+-                if (cJSON_IsString(m) && m->valuestring != nullptr) {
+-                    err = m->valuestring;
+-                } else {
+-                    err = op == BatchOp::kDelete ? Lang::Strings::TASK_DELETE_FAIL : Lang::Strings::TASK_COMPLETE_FAIL;
+-                }
+-            }
+-            cJSON_Delete(root);
+-        }
+-    }
+     return ok;
+ }
+ 
+diff --git a/main/display/screen/task_screen/task_checklist_http.h b/main/display/screen/task_screen/task_checklist_http.h
+new file mode 100644
+index 0000000..d5f1cd1
+--- /dev/null
++++ b/main/display/screen/task_screen/task_checklist_http.h
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include "api_endpoints.h"
++#include <esp_crt_bundle.h>
++#include <esp_http_client.h>
++#include <cstring>
++#include <string>
++
++#if defined(ESP_PLATFORM) && CONFIG_LOG_MAXIMUM_LEVEL > 3
++#error "Checklist credentials require HTTP request-header debug logging to be disabled"
++#endif
++
++namespace task_checklist {
++constexpr size_t kMaxResponseBytes = 48 * 1024;
++
++inline bool ValidID(const char* id) {
++    if (!id || *id < '1' || *id > '9') return false;
++    size_t length = 0;
++    for (; *id; ++id) {
++        if (*id < '0' || *id > '9' || ++length > 19) return false;
++    }
++    return true;
++}
++
++inline bool SelectMethod(const char* method, const std::string& url, esp_http_client_method_t& out) {
++    if (!method) return false;
++    const std::string base = api::ChecklistItemsAllUrl();
++    if (url == base && std::strcmp(method, "GET") == 0) {
++        out = HTTP_METHOD_GET;
++        return true;
++    }
++    if (url.compare(0, base.size() + 1, base + "/") != 0) return false;
++    const auto tail = url.substr(base.size() + 1);
++    if (std::strcmp(method, "DELETE") == 0 && ValidID(tail.c_str())) {
++        out = HTTP_METHOD_DELETE;
++        return true;
++    }
++    const auto slash = tail.find('/');
++    if (std::strcmp(method, "POST") == 0 && slash != std::string::npos &&
++        tail.substr(slash) == "/complete" && ValidID(tail.substr(0, slash).c_str())) {
++        out = HTTP_METHOD_POST;
++        return true;
++    }
++    return false;
++}
++
++inline void Wipe(char* p, size_t n) {
++    auto* bytes = static_cast<volatile char*>(p);
++    while (n--) *bytes++ = '\0';
++}
++
++inline esp_err_t OnData(esp_http_client_event_t* event) {
++    if (event->event_id != HTTP_EVENT_ON_DATA) return ESP_OK;
++    auto& body = *static_cast<std::string*>(event->user_data);
++    if (event->data_len <= 0) return ESP_OK;
++    // Keep memory bounded even on IDF versions that ignore the event return value.
++    if (body.size() > kMaxResponseBytes) return ESP_FAIL;
++    if (static_cast<size_t>(event->data_len) > kMaxResponseBytes - body.size()) {
++        body.resize(kMaxResponseBytes + 1);
++        return ESP_FAIL;
++    }
++    body.append(static_cast<const char*>(event->data), event->data_len);
++    return ESP_OK;
++}
++
++// Only the three first-phase requests can carry the key. No redirect or retry
++// logic is installed; the ESP certificate bundle checks the fixed HTTPS host.
++inline bool Request(esp_http_client_method_t method, const std::string& url,
++                    char (&key)[65], int timeout_ms, int& status, std::string& body) {
++    status = 0;
++    body.clear();
++    esp_http_client_config_t config{};
++    config.url = url.c_str();
++    config.method = method;
++    config.crt_bundle_attach = esp_crt_bundle_attach;
++    config.disable_auto_redirect = true;
++    config.timeout_ms = timeout_ms;
++    config.event_handler = OnData;
++    config.user_data = &body;
++    auto client = esp_http_client_init(&config);
++    if (!client) { Wipe(key, sizeof(key)); return false; }
++    char authorization[75] = "FlashDuck ";
++    std::memcpy(authorization + 10, key, 64);
++    Wipe(key, sizeof(key));
++    const auto header = esp_http_client_set_header(client, "Authorization", authorization);
++    Wipe(authorization, sizeof(authorization));
++    const bool sent = header == ESP_OK &&
++        esp_http_client_set_header(client, "Accept", "application/json") == ESP_OK &&
++        esp_http_client_set_header(client, "Connection", "close") == ESP_OK &&
++        (method != HTTP_METHOD_POST || esp_http_client_set_post_field(client, "", 0) == ESP_OK);
++    const bool ok = sent && esp_http_client_perform(client) == ESP_OK &&
++        esp_http_client_is_complete_data_received(client) && body.size() <= kMaxResponseBytes;
++    if (sent) status = esp_http_client_get_status_code(client);
++    esp_http_client_cleanup(client);
++    return ok;
++}
++}  // namespace task_checklist
