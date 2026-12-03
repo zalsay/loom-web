@@ -1,4 +1,5 @@
 #include "g_teacher_screen.h"
+#include "g_teacher_history.h"
 #include "g_teacher_pairing.h"
 #include "g_teacher_voice.h"
 #include "vk_key_handler.h"
@@ -9,6 +10,7 @@
 #include "ota_upgrade_screen/ota_upgrade_screen.h"
 #include "standby_screen/standby_screen.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <deque>
@@ -19,6 +21,9 @@
 namespace Lang { const char* CODE = "zh-CN"; }
 namespace {
 namespace Voice = GTeacherVoice;
+namespace History = GTeacherHistory;
+std::deque<History::Turn> history;
+uint32_t history_revision = 0;
 namespace Pair = GTeacherPairing;
 int pairing_open_calls = 0;
 int pairing_start_calls = 0;
@@ -144,9 +149,14 @@ void Exercise(bool english) {
     auto* screen = GTeacherScreen::Create();
     stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
     Has(screen, t("G 老师", "G Teacher"));
-    Has(screen, t("长按实体 AI 键，松手后发送。", "Hold the physical AI button; release to send."));
+    assert(!Find(screen, t("长按实体 AI 键，松手后发送。", "Hold the physical AI button; release to send.")));
+    assert(!Find(screen, t("松手后上传录音并直接回答，不先确认转写。",
+                           "Releasing sends the recording for an answer without first confirming the transcript.")));
     const char* prompt = t("按住 AI 键说话", "Hold AI to speak");
     Has(screen, prompt);
+    const auto* prompt_label = Find(screen, prompt);
+    assert(prompt_label->align == LV_ALIGN_TOP_RIGHT);
+    assert(prompt_label->align_x == -24 && prompt_label->align_y == 135 + 41);
     assert(!Find(screen, prompt, true));  // Physical key only, no clickable fake mic.
 
     const auto cancelled = cancel_calls;
@@ -353,6 +363,8 @@ void VoiceLifecycle() {
     snapshot.status = Voice::Status::Playing;
     ++snapshot.revision;
     std::strcpy(snapshot.transcript, "paper bridge");
+    const std::string answer = std::string(1024, 'a') + "\nWrap around the bridge.";
+    std::strcpy(snapshot.reply, answer.c_str());
     for (bool* obscures : {&standby, &ota_confirm, &ota_upgrade}) {
         *obscures = true;
         Tick();
@@ -364,21 +376,54 @@ void VoiceLifecycle() {
     }
     Tick();
     Has(screen, "Playing the reply…");
-    Has(screen, "paper bridge");
+    assert(!Find(screen, "Hold AI to speak"));
+    auto* user_text = Find(screen, "paper bridge");
+    auto* answer_text = Find(screen, answer.c_str());
+    assert(user_text && answer_text);
+    auto* user_row = user_text->parent->parent;
+    auto* answer_row = answer_text->parent->parent;
+    assert(user_row->parent == answer_row->parent);
+    auto* chat = user_row->parent;
+    assert((chat->flags & LV_OBJ_FLAG_SCROLLABLE) && chat->scroll_dir == LV_DIR_VER);
+    assert(chat->flags & LV_OBJ_FLAG_CLICKABLE);
+    for (auto* text : {user_text, answer_text}) {
+        assert(text->font && text->font->size == 30);
+        assert(text->flags & LV_OBJ_FLAG_CLICKABLE);
+        for (auto* obj = text; obj != chat; obj = obj->parent) {
+            assert(obj->flags & LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+            assert(!(obj->flags & LV_OBJ_FLAG_SCROLLABLE)); // One shared scrolling viewport.
+        }
+    }
+    assert(Find(screen, "Me")->parent == user_text->parent);
+    assert(Find(screen, "G Teacher")->parent != answer_text->parent); // Header is separate.
+    assert(answer_text->parent->children.front()->text == "G Teacher");
+    assert(user_row->flex_main == LV_FLEX_ALIGN_END && answer_row->flex_main == LV_FLEX_ALIGN_START);
+    assert(user_text->long_mode == LV_LABEL_LONG_WRAP && answer_text->long_mode == LV_LABEL_LONG_WRAP);
+    assert(user_text->height == LV_SIZE_CONTENT && answer_text->height == LV_SIZE_CONTENT);
+    assert(Find(screen, "Playing the reply…")->parent == chat->parent);
+    const auto scrolls = chat->scroll_writes;
+    snapshot.status = Voice::Status::Done;
+    ++snapshot.revision;
+    Tick();
+    auto* finished = Find(screen, "Playback finished.");
+    assert(finished && finished->align == LV_ALIGN_BOTTOM_MID && finished->align_y == -68);
+    assert(finished->parent == chat->parent && chat->align_y + chat->height < 800 + finished->align_y - finished->height);
+    assert(!Find(screen, "Playing the reply…"));
+    assert(chat->scroll_writes == scrolls); // Completing playback must not move a scrolled view.
 
     held = 12;
     assert(keys.on_boot_long_press());
     assert(!keys.on_key("vk_home")); // Factory still handles navigation.
     const auto after_home = cancel_calls;
     Tick();
-    assert(poll_calls == 2);
+    assert(poll_calls == 3);
     stub_send_event(screen, LV_EVENT_SCREEN_UNLOAD_START);
     assert(stub_timers.empty() && cancel_calls == after_home + 1);
     stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
     RunUrgent();
     assert(begin_calls == 1);  // Callback from the last epoch cannot restart voice.
     Tick();
-    assert(poll_calls == 3 && !Find(screen, "paper bridge"));
+    assert(poll_calls == 4 && !Find(screen, "paper bridge") && !Find(screen, answer.c_str()));
     const std::pair<Voice::Status, const char*> binding_messages[] = {
         {Voice::Status::NotBound, "Bind this device in Menu > Parent settings first."},
         {Voice::Status::BindingUnavailable, "Binding could not be confirmed. Try again shortly."},
@@ -390,6 +435,7 @@ void VoiceLifecycle() {
         ++snapshot.revision;
         Tick();
         Has(screen, message);
+        assert(!Find(screen, "Playback finished."));
     }
     destroy(screen);  // Active deletion is also a cleanup boundary.
     assert(stub_timers.empty() && urgent.empty() && cancel_calls == after_home + 2);
@@ -441,6 +487,7 @@ void Voice::Cancel() {
     snapshot.status = Status::Idle;
     ++snapshot.revision;
     snapshot.transcript[0] = '\0';
+    snapshot.reply[0] = '\0';
 }
 EpdStatusBar ScreenCreateStatusBar(lv_obj_t*) {
     EpdStatusBar bar{};
@@ -456,7 +503,79 @@ void VkKey_AttachScreen(lv_obj_t* screen, const char* id, const VkKeyScreenDesc&
     ++attach_count;
 }
 
+void HistoryPaging() {
+    Lang::CODE = "en-US";
+    auto* screen = GTeacherScreen::Create();
+    stub_send_event(screen, LV_EVENT_SCREEN_LOADED);
+    Has(screen, "Hold AI to speak");
+    assert(!Find(screen, "Older"));
+    for (int i = 0; i < 20; ++i) {
+        History::Turn t;
+        std::strcpy(t.transcript, ("Question " + std::to_string(i)).c_str());
+        std::strcpy(t.reply, ("Answer " + std::to_string(i)).c_str());
+        history.push_front(t);
+    }
+    ++history_revision;
+    Tick();
+    Has(screen, "Question 19");
+    Has(screen, "Answer 19");
+    Has(screen, "1 / 20");
+    assert(!Find(screen, "Hold AI to speak") && !Find(screen, "Answer 18"));
+    assert(Find(screen, "Newer", true)->parent->disabled);
+    for (int i = 18; i >= 0; --i) {
+        Click(screen, "Older");
+        Has(screen, ("Answer " + std::to_string(i)).c_str());
+        assert(!Find(screen, ("Answer " + std::to_string(i+1)).c_str()));
+    }
+    Has(screen, "20 / 20");
+    assert(Find(screen, "Older", true)->parent->disabled);
+    Click(screen, "Newer");
+    Has(screen, "Answer 1");
+    snapshot.status = Voice::Status::Sending;
+    ++snapshot.revision;
+    // Even a click delivered before the timer must not turn the page.
+    stub_send_event(Find(screen, "Newer", true)->parent, LV_EVENT_CLICKED);
+    Has(screen, "Answer 1");
+    assert(Find(screen, "Newer", true)->parent->disabled);
+    History::Turn newest;
+    std::strcpy(newest.transcript, "New question");
+    std::strcpy(newest.reply, "New answer");
+    history.pop_back();
+    history.push_front(newest);
+    ++history_revision;
+    snapshot.status = Voice::Status::Playing;
+    ++snapshot.revision;
+    ++snapshot.completed;
+    snapshot.saved = true;
+    std::strcpy(snapshot.transcript, newest.transcript);
+    std::strcpy(snapshot.reply, newest.reply);
+    Tick();
+    Has(screen, "New answer");
+    Has(screen, "1 / 20");
+    snapshot.status = Voice::Status::Done;
+    ++snapshot.revision;
+    Tick();
+    Click(screen, "Older");
+    Has(screen, "Answer 19");
+    assert(!Find(screen, "Playback finished."));
+    stub_send_event(screen, LV_EVENT_SCREEN_UNLOAD_START);
+    destroy(screen);
+    history.clear();
+    ++history_revision;
+}
+
+void History::RequestLoad() {}
+History::Snapshot History::Read(size_t index, Turn& turn) {
+    turn = history.empty() ? Turn{} : history[std::min(history.size()-1, index)];
+    return {history.size(), history_revision};
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--history-only")) {
+        HistoryPaging();
+        std::cout << "PASS: local turn paging and prompt visibility\n";
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--header-nav-only")) {
         ExerciseHeaderNavigation(false);
         ExerciseHeaderNavigation(true);
@@ -472,5 +591,6 @@ int main(int argc, char** argv) {
     PairingLifecycle();
     std::cout << "PASS: explicit pairing, expiry and rotation, no redraw on idle, AI suppression and teardown\n";
     VoiceLifecycle();
+    HistoryPaging();
     std::cout << "PASS: physical AI key, voice status, overlay guards, HOME, unload and teardown\n";
 }

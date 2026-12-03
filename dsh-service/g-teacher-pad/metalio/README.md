@@ -6,9 +6,21 @@
 
 - Pad 连 Wi-Fi 后，进入「G 老师 → 菜单 → 家长设置」。打开只查询状态；点「获取绑定码」才请求四位码（保留前导零，有效期最多 180 秒）。家长登录网页，在「我的设备」中填写「赛博鸭绑定码」，再点「绑定赛博鸭」。Pad 沿用 CAM 的 FlashDuck 类型；不是小 π 绑定入口。退出、待机、升级时停止配对并清除画面上的码。
 - 首次取码时从设备随机源生成 32 字节身份密钥，保存到 `gteacher_cfg` / `gt_binding` / `identity_v1`，不写入成品镜像。公用配对端点是固定 HTTPS 的 `/pi-api/api/devices/flashduck/pairing/{start,status}`。不需要生成旧试用 token，不运行旧的 [provision_voice.py](<dsh-service/g-teacher-pad/metalio/provision_voice.py>)，不共享密钥和包含它的 Flash 备份。
-- 桌面或 G 老师中长按实体 AI 键（BOOT/GPIO0，约 500 ms）录音，最多 8 秒，松手才提交。一次按键只发送一次 HTTPS DR01 请求（`POST /model-request/v1/responses`、`Authorization: FlashDuck <device_key>`、`audio_model=fast`）。Pad 不传账号、也不另发计费请求。服务器每次按当前绑定解析账号，沿用既有余额预检和 `working_model` 用量结算；一个已受理请求不因随后换绑而变更结算账号。配对查询不调用语音模型。语音不自动重试、没有用户 token 回退、不执行设备工具或续跑；本地绑定标记不是扣费授权。
-- 松手前退出、待机或升级会取消；松手后退出可停止后续播放，但撤不回已传数据或已发生用量。返回经过校验才显示识别文本、播放 24 kHz 单声道答复。保留原厂阅读器/待机按键路由，不保证原厂云服务可用。
-- 生产需先部署 edu-api 配对服务，再部署支持 FlashDuck owner-auth 的 model-request；确认试点网段、网页入口、`fast` 别名和计费策略后，才用授权设备验收。本仓库改动不会部署后端、刷机或触发扣费。
+- 桌面或 G 老师中长按实体 AI 键（BOOT/GPIO0，约 500 ms）录音，最多 8 秒，松手才提交。一次按键只发送一次 HTTPS DR01 请求（`POST /model-request/v1/responses`、`Authorization: FlashDuck <device_key>`、`audio_model=pad`）。Pad 不传账号、也不另发计费请求。服务器每次按当前绑定解析账号，沿用既有余额预检和 `working_model` 用量结算；一个已受理请求不因随后换绑而变更结算账号。配对查询不调用语音模型。语音不自动重试、没有用户 token 回退、不执行设备工具或续跑；本地绑定标记不是扣费授权。
+- Pad 的 DR01 请求体上传时限为 30 秒，与服务端的请求体读取时限对齐；连接和等待回复的时限不变。
+- 松手前退出、待机或升级会取消；松手后退出可停止后续播放，但撤不回已传数据或已发生用量。返回经过校验后，右侧显示「我」的转写，左侧显示「G 老师」的答复，并播放 24 kHz 单声道答复。气泡正文优先使用 30 px 字号，长消息换行，手指从气泡文字开始拖动也能纵向滚动；「播放结束」显示于底部，其余状态提示仍在气泡之外。每页显示一轮，可从底部翻看最近的本地聊天历史。保留原厂阅读器/待机按键路由，不保证原厂云服务可用。
+- G 老师复用现有 PCM 播放任务：第一帧前由电源策略开启扬声器功放，播完（含 DMA 尾帧）或取消后释放，不切换原厂语音状态。
+- 生产需先部署 edu-api 配对服务，再部署支持 FlashDuck owner-auth 的 model-request；确认试点网段、网页入口、`pad` 别名和计费策略后，才用授权设备验收。本仓库改动不会部署后端、刷机或触发扣费。
+
+## 对话历史
+
+已完成的「我的转写 + G 老师答复」只以文字保存在 SD 卡 `metalio/e-ink/gteacher/`，不写录音、不写回复音频、不上传历史或作为模型上下文。这个目录不受百问 AI 的 `chat_log` 清理影响。最多保留 20 轮，重启后打开对话默认显示最新一轮。
+
+有已保存记录时隐藏「按住 AI 键说话」提示，用底部「上一轮／下一轮」查看；每页一轮，长内容仍可滚动。录音、请求和播放期间不翻页。无卡或写入失败不影响本轮回复；损坏的记录不会显示。
+
+## 北京时间
+
+桌面和待机页统一按 UTC+8 显示。Pad 连接 Wi‑Fi 后由独立 SNTP 校准系统时间，校准成功才把北京时间保存到板载 PCF8563；原厂 OTA 仍保持原状。升级后第一次需要联网校时，之后断网重启可使用板载时钟，不对历史 RTC 数值直接加 8 小时。
 
 ## 每日清单一期
 
@@ -47,6 +59,9 @@ python3 -B "$M/check_ptt_image.py" "$FW/build" "$FW/firmware/metalio-e-ink4-2.0.
 ## 离线验证
 
 ```sh
+bash "$M/test/run_history_test.sh" "$FW"
+python3 -B "$M/test/run_pad_clock_test.py" "$FW"
+python3 -B "$M/test/run_audio_power_test.py" "$FW"
 bash "$M/test/run_voice_test.sh" "$FW" --with-page
 python3 -B "$M/dr01-test/run.py" "$FW"
 python3 -B "$M/pairing-test/run.py" "$FW"

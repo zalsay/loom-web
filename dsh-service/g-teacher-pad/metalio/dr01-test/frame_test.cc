@@ -11,6 +11,9 @@ using namespace g_teacher_dr01;
 void write32(std::vector<uint8_t>& f, size_t at, uint32_t x) {
     for (int shift = 24; shift >= 0; shift -= 8) f[at++] = x >> shift;
 }
+std::string model(std::string text = "AI reply") {
+    return R"({"status":"completed","output":[{"type":"reasoning"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":")" + text + R"("}]}]})";
+}
 std::vector<uint8_t> frame(std::string m, std::string t, std::string k, size_t p) {
     std::vector<uint8_t> f(20);
     std::copy_n("DR01", 4, f.begin());
@@ -23,11 +26,22 @@ int main() {
     FrameView out;
     auto verify = [&](const std::vector<uint8_t>& v, Error e) {
         assert(ParseFirstFrame(v.data(), v.size(), out) == e);
-        if (e != Error::kOk) assert(!out.audio && !out.transcript && !out.audio_size && !out.transcript_size);
+        if (e != Error::kOk) assert(!out.audio && !out.transcript && !out.audio_size && !out.transcript_size && !out.reply[0]);
     };
-    auto good = frame("{\"status\":\"completed\"}", "下一步🙂", "", 10);
+    auto good = frame(model(R"(从前有一只小鸭子。\n第二行\ud83d\ude42)"), "下一步🙂", "", 10);
     verify(good, Error::kOk);
     assert(out.audio_size == 10 && out.audio[0] == 0xfa && std::string(out.transcript, out.transcript_size) == "下一步🙂");
+    assert(std::string(out.reply) == "从前有一只小鸭子。\n第二行🙂");
+    verify(frame("{}", "下一步", "", 2), Error::kInvalidResponse);
+    verify(frame(model(std::string(2048, 'a')), "x", "", 2), Error::kOk);
+    assert(std::string(out.reply).size() == 2048);
+    verify(frame(model(std::string(2049, 'a')), "x", "", 2), Error::kInvalidResponse);
+    verify(frame(model(R"(x\u0000y)"), "x", "", 2), Error::kInvalidResponse);
+    verify(frame(model(R"(x\u202ey)"), "x", "", 2), Error::kInvalidResponse);
+    verify(frame(model(" "), "x", "", 2), Error::kInvalidResponse);
+    verify(frame(R"({"status":"completed","output":[{"type":"message","role":"user","content":[{"type":"output_text","text":"not a reply"}]}]})", "x", "", 2), Error::kInvalidResponse);
+    verify(frame(R"({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"first "},{"type":"output_text","text":"second"}]}]})", "x", "", 2), Error::kOk);
+    assert(std::string(out.reply) == "first second");
     for (size_t n = 0; n < good.size(); ++n) {
         assert(ParseFirstFrame(good.data(), n, out) == Error::kInvalidResponse);
         assert(!out.audio && !out.transcript);
@@ -43,7 +57,7 @@ int main() {
     verify(frame("{}", "x", "", 1), Error::kInvalidResponse);
     verify(frame("{}", "x", "", 0), Error::kInvalidResponse);
     verify(frame("{}", "x", "", 576002), Error::kInvalidResponse);
-    verify(frame("{" + std::string(16382, ' ') + "}", std::string(512,'x'), "", 576000), Error::kOk);
+    verify(frame(model() + std::string(16384 - model().size(), ' '), std::string(512,'x'), "", 576000), Error::kOk);
     verify(frame("[]", "x", "", 2), Error::kInvalidResponse);
     verify(frame("{}", "", "", 2), Error::kInvalidResponse);
     verify(frame("{}", std::string(513,'x'), "", 2), Error::kInvalidResponse);

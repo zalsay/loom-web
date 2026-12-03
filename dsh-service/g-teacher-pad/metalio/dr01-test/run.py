@@ -87,11 +87,12 @@ def main():
     compiler = shlex.split(os.environ.get("CXX", "clang++"))
     common = [*compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic", "-g",
               "-fsanitize=address,undefined", "-I", str(src), str(src / "g_teacher_dr01.cc")]
+    cjson = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcjson"], text=True))
     with tempfile.TemporaryDirectory(prefix="dr01-test-") as work:
         out = Path(work)
         for name, flags in (("frame_test", []), ("transport_test", ["-DESP_PLATFORM", "-I", str(HERE / "stubs")])):
             exe = out / name
-            subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), "-o", str(exe)], check=True)
+            subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), *cjson, "-o", str(exe)], check=True)
             subprocess.run([str(exe), *([work] if name == "transport_test" else [])], check=True)
         check_wire(out)
 

@@ -1,4 +1,5 @@
 #include "g_teacher_voice.h"
+#include "g_teacher_history.h"
 
 #include "application.h"
 #include "board.h"
@@ -24,8 +25,9 @@ using Result = AudioService::LocalPcmResult;
 namespace Dr = g_teacher_dr01;
 
 constexpr char kKey[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-constexpr char kAlias[] = "fast";
+constexpr char kAlias[] = "pad";
 constexpr char kTranscript[] = "纸桥";
+constexpr char kReplyText[] = "试试把纸折起来。";
 constexpr std::array<uint8_t, 6> kReply{0x34, 0x12, 0x00, 0x00, 0xff, 0xff};
 constexpr size_t kMax = 128000;
 
@@ -40,6 +42,7 @@ struct Fake {
     DeviceState device_state = kDeviceStateIdle;
     bool allow_worker = true;
     bool allow_wav = true;
+    bool sd_available = false;
     bool capturing = false;
     bool playing = false;
     size_t samples = 0;
@@ -47,7 +50,7 @@ struct Fake {
     void* capture_context = nullptr;
     int ensure_calls = 0, begin_calls = 0, stop_calls = 0, take_calls = 0;
     int cancel_calls = 0, play_calls = 0, key_loads = 0;
-    int requests = 0, tasks_deleted = 0, wav_allocations = 0;
+    int requests = 0, tasks_deleted = 0, wav_allocations = 0, save_calls = 0;
     Dr::Error result = Dr::Error::kOk;
     std::function<void()> during_request;
     std::deque<std::function<void()>> app;
@@ -57,10 +60,11 @@ struct Fake {
 
 int16_t Sample(size_t i) { return static_cast<int16_t>(static_cast<int>(i % 2001) - 1000); }
 
-void Check(Status status, const char* text = "") {
+void Check(Status status, const char* text = "", const char* reply = nullptr) {
     const auto s = Voice::Read();
     assert(s.status == status);
     assert(!std::strcmp(s.transcript, text));
+    if (reply) assert(!std::strcmp(s.reply, reply));
 }
 
 void Reset() {
@@ -150,6 +154,7 @@ void QueueFinish() {
 }
 
 void Normal() {
+    f.sd_available = true;
     Start();
     Voice::Begin(f.held);  // Repeated long-press callback is not a second capture.
     f.samples = 1600;      // Exactly the 100 ms minimum.
@@ -164,13 +169,13 @@ void Normal() {
     assert(f.requests == 1 && f.begin_calls == 1);
     CheckWav(1600);
     RunApp();
-    Check(Status::Playing, kTranscript);
-    assert(f.playing && f.play_calls == 1);
+    Check(Status::Playing, kTranscript, kReplyText);
+    assert(f.playing && f.play_calls == 1 && f.save_calls == 1 && Voice::Read().saved);
     Voice::Poll();
     Check(Status::Playing, kTranscript);
     f.playing = false;  // Simulate codec draining naturally.
     Voice::Poll();
-    Check(Status::Done, kTranscript);
+    Check(Status::Done, kTranscript, kReplyText);
     assert(f.cancel_calls == 0);
 }
 
@@ -291,7 +296,7 @@ void CancelLateResult() {
     RunWorker();  // Transport explicitly yields to Cancel, then returns success anyway.
     Voice::Poll();
     Check(Status::Busy);
-    assert(f.requests == 1 && f.app.empty() && f.play_calls == 0 && !f.playing);
+    assert(f.requests == 1 && f.app.empty() && f.play_calls == 0 && !f.playing && f.save_calls == 0);
     f.during_request = {};
     Begin();
     RunApp();
@@ -528,6 +533,7 @@ Error TranscribeAndReply(const Request& request, Response& out) {
     out.audio_size_ = kReply.size();
     std::memcpy(out.transcript_, kTranscript, sizeof(kTranscript));
     out.transcript_size_ = sizeof(kTranscript) - 1;
+    std::memcpy(out.reply_, kReplyText, sizeof(kReplyText));
     return Error::kOk;
 }
 }  // namespace g_teacher_dr01
@@ -557,4 +563,11 @@ int main() {
     }
     Reset();
     std::cout << "OK: " << std::size(cases) << " offline production voice controller cases\n";
+}
+
+bool GTeacherHistory::Append(const char* transcript, const char* reply) {
+    assert(f.context == Context::Worker && !f.playing);
+    assert(std::strcmp(transcript, kTranscript) == 0 && std::strcmp(reply, kReplyText) == 0);
+    ++f.save_calls;
+    return f.sd_available;
 }

@@ -1,12 +1,13 @@
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index bf5a5f5..a5286e6 100644
+index bf5a5f5..1ddce3d 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
-@@ -30,6 +30,11 @@ set(SOURCES "audio/audio_codec.cc"
+@@ -30,6 +30,12 @@ set(SOURCES "audio/audio_codec.cc"
              "display/screen/vk_page_repeat.cc"
              "display/screen/boot_key_handler.cc"
              "display/screen/home_screen/home_screen.cc"
 +            "display/screen/home_screen/g_teacher_screen.cc"
++            "display/screen/home_screen/g_teacher_history.cc"
 +            "display/screen/home_screen/g_teacher_voice.cc"
 +            "display/screen/home_screen/g_teacher_dr01.cc"
 +            "display/screen/home_screen/g_teacher_pairing.cc"
@@ -14,19 +15,83 @@ index bf5a5f5..a5286e6 100644
              "display/screen/home_screen/home_apps_slash.cc"
              "display/screen/home_screen/home_card_style.cc"
              "display/screen/home_screen/home_hero.cc"
+diff --git a/main/api_endpoints.h b/main/api_endpoints.h
+index a91c78f..87784f4 100644
+--- a/main/api_endpoints.h
++++ b/main/api_endpoints.h
+@@ -118,28 +118,23 @@ inline std::string AsrAudioRecordsUrl(const char* original_name) {
+     return base + original_name;
+ }
+ 
++inline constexpr char kFlashDuckChecklistBase[] =
++    "https://pie.meetlife.com.cn/pi-api/api/devices/flashduck/checklist";
++
+ inline std::string ChecklistItemsAllUrl() {
+-    return Url(kChecklistItemsAll);
++    return kFlashDuckChecklistBase;
+ }
+ 
+ inline std::string ChecklistItemUrl(const char* item_id) {
+-    std::string base = Url(kChecklistItemPrefix);
+-    if (base.empty()) {
+-        return base;
+-    }
+     if (item_id == nullptr || item_id[0] == '\0') {
+-        return base;
++        return std::string();
+     }
+-    return base + item_id;
++    return std::string(kFlashDuckChecklistBase) + "/" + item_id;
+ }
+ 
+-// POST /items/{id}/complete
+ inline std::string ChecklistItemCompleteUrl(const char* item_id) {
+-    std::string base = ChecklistItemUrl(item_id);
+-    if (base.empty() || kChecklistItemCompleteSuffix[0] == '\0') {
+-        return std::string();
+-    }
+-    return base + kChecklistItemCompleteSuffix;
++    const std::string base = ChecklistItemUrl(item_id);
++    return base.empty() ? std::string() : base + "/complete";
+ }
+ 
+ inline std::string WeatherLatestUrl() {
+diff --git a/main/application.cc b/main/application.cc
+index bfe9241..66bae6f 100644
+--- a/main/application.cc
++++ b/main/application.cc
+@@ -1296,13 +1296,13 @@ void Application::Start() {
+     // 开机未连上：勿 EnsureNetworkReady 再空等（会硬占网续扫）
+     // 配网 SoftAP / 4G 未真正上网时 IsNetworkReady=false，一律跳过联网任务
+     if (board.IsNetworkReady() && !board.IsWifiConfigMode()) {
++        TaskScreen::EnsureCacheSynced();
+         if (api::HasHost()) {
+-            TaskScreen::EnsureCacheSynced();
+             // sync 仅 POST：等 warmup 缓存就绪后组包，不再扫盘 Peek
+             reader::book_progress_sync::RequestBootReport();
+             device_wifi_location::RequestBootReport();
+         } else {
+-            ESP_LOGI(TAG, "skip boot checklist/book sync/wifi-loc: cloud endpoints blank");
++            ESP_LOGI(TAG, "skip book sync/wifi-loc: cloud endpoints blank");
+         }
+     } else {
+         ESP_LOGW(TAG, "skip boot checklist/book sync/wifi-loc: network not ready");
 diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
-index 210f7bc..5a664f6 100644
+index 210f7bc..ebe7065 100644
 --- a/main/audio/audio_service.cc
 +++ b/main/audio/audio_service.cc
-@@ -1,6 +1,7 @@
+@@ -1,7 +1,10 @@
  #include "audio_service.h"
++#include "power_policy.h"
  #include <esp_log.h>
  #include <esp_heap_caps.h>
 +#include <algorithm>
  #include <cstring>
++#include <optional>
  
  #include <freertos/FreeRTOS.h>
-@@ -15,6 +16,17 @@
+ #include <freertos/idf_additions.h>
+@@ -15,6 +18,17 @@
  
  #define TAG "AudioService"
  
@@ -44,7 +109,7 @@ index 210f7bc..5a664f6 100644
  
  AudioService::AudioService() {
      event_group_ = xEventGroupCreate();
-@@ -210,8 +222,11 @@ void AudioService::Stop() {
+@@ -210,8 +224,11 @@ void AudioService::Stop() {
      if (service_stopped_) {
          return;
      }
@@ -58,7 +123,7 @@ index 210f7bc..5a664f6 100644
      if (audio_processor_ != nullptr) {
          audio_processor_->Stop();
      }
-@@ -221,6 +236,7 @@ void AudioService::Stop() {
+@@ -221,6 +238,7 @@ void AudioService::Stop() {
  
      {
          std::lock_guard<std::mutex> lock(audio_queue_mutex_);
@@ -66,7 +131,7 @@ index 210f7bc..5a664f6 100644
          audio_encode_queue_.clear();
          audio_decode_queue_.clear();
          audio_playback_queue_.clear();
-@@ -253,22 +269,232 @@ void AudioService::Stop() {
+@@ -253,22 +271,232 @@ void AudioService::Stop() {
      }
  }
  
@@ -308,7 +373,7 @@ index 210f7bc..5a664f6 100644
          if (codec_->input_channels() == 2) {
              auto mic_channel = std::vector<int16_t>(data.size() / 2);
              auto reference_channel = std::vector<int16_t>(data.size() / 2);
-@@ -290,39 +516,72 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
+@@ -290,39 +518,72 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
              input_resampler_.Process(data.data(), data.size(), resampled.data());
              data = std::move(resampled);
          }
@@ -397,7 +462,7 @@ index 210f7bc..5a664f6 100644
              vTaskDelay(pdMS_TO_TICKS(120));
              continue;
          }
-@@ -374,41 +633,99 @@ void AudioService::AudioInputTask() {
+@@ -374,46 +635,133 @@ void AudioService::AudioInputTask() {
              }
          }
  
@@ -436,16 +501,23 @@ index 210f7bc..5a664f6 100644
  void AudioService::AudioOutputTask() {
 +    std::vector<int16_t> input_frame;
 +    std::vector<int16_t> output_frame;
++    std::optional<PowerNeedHold> local_pa;
      while (true) {
          std::unique_lock<std::mutex> lock(audio_queue_mutex_);
 -        audio_queue_cv_.wait(lock, [this]() { return !audio_playback_queue_.empty() || service_stopped_; });
-+        audio_queue_cv_.wait(lock, [this]() {
-+            return service_stopped_ || !audio_playback_queue_.empty() || local_reply_;
++        audio_queue_cv_.wait(lock, [this, &local_pa]() {
++            return service_stopped_ || !audio_playback_queue_.empty() || local_reply_ || local_pa;
 +        });
          if (service_stopped_) {
              break;
          }
- 
++        if (local_pa && !local_reply_) {
++            // Cancellation between frames can empty the queue while the PA is held.
++            lock.unlock();
++            local_pa.reset();
++            continue;
++        }
++
 +        if (audio_playback_queue_.empty()) {
 +            const auto epoch = local_reply_epoch_;
 +            const bool reset_resampler = local_reply_offset_ == 0;
@@ -469,22 +541,43 @@ index 210f7bc..5a664f6 100644
 +            }
 +
 +            lock.lock();
-+            const bool still_current = !service_stopped_ && epoch == local_reply_epoch_;
++            bool still_current = !service_stopped_ && epoch == local_reply_epoch_;
 +            lock.unlock();
++            if (still_current && !local_pa) {
++                // The board PA is independent of the I2S codec output switch.
++                local_pa.emplace(PowerNeed::LocalPlayback);
++                lock.lock();
++                still_current = !service_stopped_ && epoch == local_reply_epoch_;
++                lock.unlock();
++            }
 +            if (still_current) {
 +                // One selected frame may already be reaching the codec when
 +                // Cancel returns. Neither codec waits nor DMA hold this lock.
 +                WriteAudioData(resample ? output_frame : input_frame);
 +            }
 +            lock.lock();
-+            audio_write_in_flight_ = local_write_in_flight_ = false;
 +            if (epoch == local_reply_epoch_ && local_reply_offset_ == local_reply_samples_) {
-+                local_reply_.reset();
-+                local_reply_samples_ = local_reply_offset_ = 0;
++                // A successful I2S write can leave one DMA ring of PCM queued.
++                // Keep the PA on until it drains, but let cancellation/Stop wake us.
++                const auto drain = std::chrono::milliseconds(
++                    (AUDIO_CODEC_DMA_DESC_NUM * AUDIO_CODEC_DMA_FRAME_NUM * 1000 + native_rate - 1) / native_rate);
++                audio_queue_cv_.wait_for(lock, drain, [this, epoch]() {
++                    return service_stopped_ || epoch != local_reply_epoch_;
++                });
++                if (epoch == local_reply_epoch_) {
++                    local_reply_.reset();
++                    local_reply_samples_ = local_reply_offset_ = 0;
++                }
 +            }
++            if (local_pa && !local_reply_) {
++                lock.unlock();
++                local_pa.reset();
++                lock.lock();
++            }
++            audio_write_in_flight_ = local_write_in_flight_ = false;
 +            continue;
 +        }
-+
+ 
          auto task = std::move(audio_playback_queue_.front());
          audio_playback_queue_.pop_front();
 +        audio_write_in_flight_ = true;
@@ -512,7 +605,13 @@ index 210f7bc..5a664f6 100644
              timestamp_queue_.push_back(task->timestamp);
          }
  #endif
-@@ -433,6 +750,7 @@ void AudioService::OpusCodecTask() {
+     }
+ 
++    local_pa.reset();
+     ESP_LOGW(TAG, "Audio output task stopped");
+ }
+ 
+@@ -433,6 +781,7 @@ void AudioService::OpusCodecTask() {
          if (!audio_decode_queue_.empty() && audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE) {
              auto packet = std::move(audio_decode_queue_.front());
              audio_decode_queue_.pop_front();
@@ -520,7 +619,7 @@ index 210f7bc..5a664f6 100644
              audio_queue_cv_.notify_all();
              lock.unlock();
  
-@@ -457,6 +775,7 @@ void AudioService::OpusCodecTask() {
+@@ -457,6 +806,7 @@ void AudioService::OpusCodecTask() {
                  ESP_LOGE(TAG, "Failed to decode audio");
                  lock.lock();
              }
@@ -528,7 +627,7 @@ index 210f7bc..5a664f6 100644
              debug_statistics_.decode_count++;
          }
          
-@@ -546,13 +865,22 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
+@@ -546,13 +896,22 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
  
  bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait) {
      std::unique_lock<std::mutex> lock(audio_queue_mutex_);
@@ -552,7 +651,7 @@ index 210f7bc..5a664f6 100644
      audio_decode_queue_.push_back(std::move(packet));
      audio_queue_cv_.notify_all();
      return true;
-@@ -594,15 +922,17 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+@@ -594,15 +953,17 @@ void AudioService::EnableWakeWordDetection(bool enable) {
  
      ESP_LOGD(TAG, "%s wake word detection", enable ? "Enabling" : "Disabling");
      if (enable) {
@@ -571,7 +670,7 @@ index 210f7bc..5a664f6 100644
      } else {
          wake_word_->Stop();
          xEventGroupClearBits(event_group_, AS_EVENT_WAKE_WORD_RUNNING);
-@@ -612,6 +942,7 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+@@ -612,6 +973,7 @@ void AudioService::EnableWakeWordDetection(bool enable) {
  void AudioService::EnableVoiceProcessing(bool enable) {
      ESP_LOGD(TAG, "%s voice processing", enable ? "Enabling" : "Disabling");
      if (enable) {
@@ -579,7 +678,7 @@ index 210f7bc..5a664f6 100644
          if (!audio_processor_initialized_) {
              audio_processor_->Initialize(codec_, OPUS_FRAME_DURATION_MS, models_list_);
              audio_processor_initialized_ = true;
-@@ -621,7 +952,7 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+@@ -621,7 +983,7 @@ void AudioService::EnableVoiceProcessing(bool enable) {
          ResetDecoder();
          audio_input_need_warmup_ = true;
          audio_processor_->Start();
@@ -588,7 +687,7 @@ index 210f7bc..5a664f6 100644
      } else {
          audio_processor_->Stop();
          xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_PROCESSOR_RUNNING);
-@@ -630,12 +961,16 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+@@ -630,12 +992,16 @@ void AudioService::EnableVoiceProcessing(bool enable) {
  
  void AudioService::EnableAudioTesting(bool enable) {
      ESP_LOGI(TAG, "%s audio testing", enable ? "Enabling" : "Disabling");
@@ -606,7 +705,7 @@ index 210f7bc..5a664f6 100644
          audio_decode_queue_ = std::move(audio_testing_queue_);
          audio_queue_cv_.notify_all();
      }
-@@ -656,12 +991,7 @@ void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
+@@ -656,12 +1022,7 @@ void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
  }
  
  void AudioService::PlaySound(const std::string_view& ogg) {
@@ -620,7 +719,7 @@ index 210f7bc..5a664f6 100644
      const uint8_t* buf = reinterpret_cast<const uint8_t*>(ogg.data());
      size_t size = ogg.size();
      size_t offset = 0;
-@@ -747,16 +1077,22 @@ void AudioService::PlaySound(const std::string_view& ogg) {
+@@ -747,16 +1108,22 @@ void AudioService::PlaySound(const std::string_view& ogg) {
              packet->frame_duration = 60;
              packet->payload.resize(pkt_len);
              std::memcpy(packet->payload.data(), pkt_ptr, pkt_len);
@@ -645,7 +744,7 @@ index 210f7bc..5a664f6 100644
  }
  
  void AudioService::ResetDecoder() {
-@@ -783,13 +1119,17 @@ void AudioService::FlushQueues() {
+@@ -783,13 +1150,17 @@ void AudioService::FlushQueues() {
  }
  
  void AudioService::CheckAndUpdateAudioPowerState() {
@@ -758,6 +857,201 @@ index c0ce07f..c85bb82 100644
      void AudioInputTask();
      void AudioOutputTask();
      void OpusCodecTask();
+diff --git a/main/boards/common/power_policy/power_policy.cc b/main/boards/common/power_policy/power_policy.cc
+index c96596a..ae3a4b8 100644
+--- a/main/boards/common/power_policy/power_policy.cc
++++ b/main/boards/common/power_policy/power_policy.cc
+@@ -141,6 +141,18 @@ bool DeviceWantsPa(DeviceState st)
+     }
+ }
+ 
++void UpdatePaLocked(pwr::Mode next)
++{
++    // 翻译页自行管理 PA；保留原有不写 PA 的规则。
++    if (NeedHeld(PowerNeed::UiKeepNet)) {
++        return;
++    }
++    const bool local_playback = !pwr::shutdown_requested && NeedHeld(PowerNeed::LocalPlayback) &&
++        (next == pwr::Mode::AppIdle || next == pwr::Mode::NetActive);
++    power_hw_pa_set(next == pwr::Mode::Full || local_playback ||
++                    (next == pwr::Mode::NetActive && DeviceWantsPa(pwr::device_state)));
++}
++
+ bool NeedsHardNetActiveLocked()
+ {
+     if (NeedHeld(PowerNeed::LocalMic) || NeedHeld(PowerNeed::OtaDownload)) {
+@@ -156,7 +168,8 @@ bool NeedsSoftKeepNetLocked()
+ 
+ bool AllowsUserIdleStandbyLocked()
+ {
+-    return pwr::device_state == kDeviceStateIdle || pwr::device_state == kDeviceStateStarting;
++    return !NeedHeld(PowerNeed::LocalPlayback) &&
++           (pwr::device_state == kDeviceStateIdle || pwr::device_state == kDeviceStateStarting);
+ }
+ 
+ bool CanEnterAppIdleLocked()
+@@ -604,13 +617,8 @@ void ApplyLocked(Mode next)
+                 QueueMainRailForModeLocked(true);
+             }
+         }
+-        // 档位未变时仍按 DeviceState 刷 PA：Idle↔Speaking 等常停在 NetActive
+-        const bool want_pa =
+-            !NeedHeld(PowerNeed::UiKeepNet) &&
+-            ((next == Mode::Full) || (next == Mode::NetActive && DeviceWantsPa(device_state)));
+-        if (!NeedHeld(PowerNeed::UiKeepNet)) {
+-            power_hw_pa_set(want_pa);
+-        }
++        // 档位未变时，播报状态和本地 PCM 的需求仍可能改变。
++        UpdatePaLocked(next);
+         return;
+     }
+ 
+@@ -637,9 +645,6 @@ void ApplyLocked(Mode next)
+     }
+ 
+     const int want_mhz = (next == Mode::AppIdle) ? idle_cpu_mhz : CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+-    const bool want_pa =
+-        !NeedHeld(PowerNeed::UiKeepNet) &&
+-        ((next == Mode::Full) || (next == Mode::NetActive && DeviceWantsPa(device_state)));
+     // 待机须 Overlay 已起来再停网（电源键短按就是先 Show 再 Reevaluate）
+     const bool want_wifi_off =
+         (next == Mode::AppIdle) ||
+@@ -647,9 +652,7 @@ void ApplyLocked(Mode next)
+ 
+     QueueCpuMhzLocked(want_mhz);
+ 
+-    if (!NeedHeld(PowerNeed::UiKeepNet)) {
+-        power_hw_pa_set(want_pa);
+-    }
++    UpdatePaLocked(next);
+ 
+     QueueMainRailForModeLocked(want_main_rail_off);
+ 
+@@ -811,6 +814,7 @@ void PowerPolicy::Release(PowerNeed need)
+     const bool hard_before = NeedsHardNetActiveLocked();
+     const bool usb_before = NeedHeld(PowerNeed::UsbVirtualDisk);
+     const bool inhibit_before = NeedHeld(PowerNeed::StandbyInhibit);
++    const bool playback_before = NeedHeld(PowerNeed::LocalPlayback);
+     uint8_t& ref = pwr::need_ref[static_cast<int>(need)];
+     if (ref > 0) {
+         --ref;
+@@ -818,7 +822,8 @@ void PowerPolicy::Release(PowerNeed need)
+     // 硬占网 / 虚拟 U 盘 / 禁待机解除后刷新无操作计时，避免立刻进待机
+     if ((hard_before && !NeedsHardNetActiveLocked()) ||
+         (usb_before && !NeedHeld(PowerNeed::UsbVirtualDisk)) ||
+-        (inhibit_before && !NeedHeld(PowerNeed::StandbyInhibit))) {
++        (inhibit_before && !NeedHeld(PowerNeed::StandbyInhibit)) ||
++        (playback_before && !NeedHeld(PowerNeed::LocalPlayback))) {
+         pwr::last_user_activity_us = esp_timer_get_time();
+     }
+     pwr::ReevaluateLocked();
+diff --git a/main/boards/common/power_policy/power_policy.h b/main/boards/common/power_policy/power_policy.h
+index 80dcf31..457aefc 100644
+--- a/main/boards/common/power_policy/power_policy.h
++++ b/main/boards/common/power_policy/power_policy.h
+@@ -4,7 +4,7 @@
+  *
+  * 档位摘要：Full=电话/BT；NetActive=满频保网（PA 另算）；
+  * AppIdle=关 WiFi + 空闲降频（设置可选 80/160/240，默认 240）；断网前可暂留 NetActive（5/15/25s）。
+- * PA：仅 Full（电话/BT）或 Speaking/音频测试；Connecting/Listening 保网但不拉 PA。
++ * PA：Full（电话/BT）、Speaking/音频测试或本地 PCM 播放；Connecting/Listening 保网但不拉 PA。
+  * 翻译页 UiKeepNet 不参与 PA_en。
+  * StandbyInhibit / UsbVirtualDisk：禁无操作进待机，不硬占网、不拉 PA。
+  */
+@@ -32,6 +32,7 @@ enum class PowerNeed : uint8_t {
+     UiKeepNet,     // 翻译页保网满频；本页不参与 PA_en
+     UsbVirtualDisk, // 虚拟 U 盘启用：不计无操作进待机（不硬占网）
+     StandbyInhibit, // 产测老化等：禁止无操作进待机；不硬占网、不驱动 PA（PA 仍靠 DeviceState）
++    LocalPlayback, // 本地 PCM：播放期间启用 PA，不改变 Wi-Fi 档位
+     kCount
+ };
+ 
+diff --git a/main/boards/metalio-e-ink-4/periph/metalio_board_periph.cc b/main/boards/metalio-e-ink-4/periph/metalio_board_periph.cc
+index 6a3ac58..399a02a 100644
+--- a/main/boards/metalio-e-ink-4/periph/metalio_board_periph.cc
++++ b/main/boards/metalio-e-ink-4/periph/metalio_board_periph.cc
+@@ -1,5 +1,6 @@
+ #include "metalio_board_periph.h"
+ 
++#include "application.h"
+ #include "bq27220_gauge.h"
+ #include "config.h"
+ #include "cx25601n.h"
+@@ -12,12 +13,16 @@
+ #include "usb_virtual_disk.h"
+ 
+ #include <driver/gpio.h>
++#include <esp_event.h>
+ #include <esp_heap_caps.h>
+ #include <esp_log.h>
++#include <esp_netif_sntp.h>
+ #include <esp_timer.h>
+ #include <freertos/FreeRTOS.h>
+ #include <freertos/task.h>
+ 
++#include <cstdlib>
++#include <ctime>
+ #include <string>
+ #include <vector>
+ 
+@@ -80,7 +85,57 @@ void MetalioPeriph_InitSdCard() {
+     UsbVirtualDisk::GetInstance().Init();
+ }
+ 
++namespace {
++
++void OnPadSntpSync(struct timeval*) {
++    // SNTP runs on the TCP/IP task. Keep RTC I2C work on the application task.
++    Application::GetInstance().Schedule([] {
++        const time_t now = time(nullptr);
++        struct tm local = {};
++        if (localtime_r(&now, &local) == nullptr || local.tm_year < (2025 - 1900) ||
++                local.tm_year > (2099 - 1900)) {
++            ESP_LOGW(TAG, "SNTP time outside RTC range; not writing PCF8563");
++            return;
++        }
++        auto& rtc = Pcf8563::GetInstance();
++        if (!rtc.IsReady() || !rtc.SyncSystemToRtc()) {
++            ESP_LOGW(TAG, "SNTP synced; PCF8563 not updated");
++            return;
++        }
++        ESP_LOGI(TAG, "SNTP synced; Beijing time saved to PCF8563");
++    });
++}
++
++void StartPadSntp(void*, esp_event_base_t, int32_t, void*) {
++    // The default event loop serializes got-IP events. Once started, lwIP
++    // retries and resyncs without blocking startup or creating a second client.
++    static bool started = false;
++    if (started) {
++        return;
++    }
++    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
++    config.wait_for_sync = false;
++    config.sync_cb = OnPadSntpSync;
++    const auto err = esp_netif_sntp_init(&config);
++    started = err == ESP_OK;
++    if (!started) {
++        ESP_LOGW(TAG, "SNTP init failed: %s", esp_err_to_name(err));
++    }
++}
++
++}  // namespace
++
+ void MetalioPeriph_InitPcf8563(i2c_master_bus_handle_t bus) {
++    // PCF8563 stores local wall time. Set the Pad timezone before mktime
++    // reads that clock and before the desktop or standby UI uses localtime_r.
++    if (setenv("TZ", "CST-8", 1) == 0) {
++        tzset();
++        if (esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, StartPadSntp, nullptr) != ESP_OK) {
++            ESP_LOGW(TAG, "Unable to register Wi-Fi SNTP event");
++        }
++    } else {
++        ESP_LOGW(TAG, "Could not set Beijing timezone");
++    }
+     auto& rtc = Pcf8563::GetInstance();
+     if (!rtc.Begin(bus)) {
+         ESP_LOGW(TAG, "PCF8563 init skipped");
 diff --git a/main/display/screen/boot_key_handler.cc b/main/display/screen/boot_key_handler.cc
 index 8c218c6..6c66277 100644
 --- a/main/display/screen/boot_key_handler.cc
@@ -871,6 +1165,52 @@ index af160b4..7100d15 100644
  /** @brief BOOT 键按下 */
  void BootKey_OnPressDown();
  /** @brief BOOT 键抬起 */
+diff --git a/main/display/screen/checklist_cache.cc b/main/display/screen/checklist_cache.cc
+index 95ad82e..e0b1283 100644
+--- a/main/display/screen/checklist_cache.cc
++++ b/main/display/screen/checklist_cache.cc
+@@ -27,6 +27,14 @@ static bool EnsureStorageLocked()
+     return s_items != nullptr;
+ }
+ 
++void checklist_cache_clear(void)
++{
++    std::lock_guard<std::mutex> lock(s_mu);
++    s_count = 0;
++    s_ready = false;
++    s_writing = false;
++}
++
+ void checklist_cache_begin(void)
+ {
+     std::lock_guard<std::mutex> lock(s_mu);
+@@ -59,10 +67,10 @@ bool checklist_cache_append(const char* id, const char* title, const char* statu
+ void checklist_cache_end(void)
+ {
+     std::lock_guard<std::mutex> lock(s_mu);
+-    s_writing = false;
+-    if (s_items != nullptr) {
++    if (s_writing && s_items != nullptr) {
+         s_ready = true;
+     }
++    s_writing = false;
+ }
+ 
+ bool checklist_cache_ready(void)
+diff --git a/main/display/screen/checklist_cache.h b/main/display/screen/checklist_cache.h
+index ccf7df5..5eb2b77 100644
+--- a/main/display/screen/checklist_cache.h
++++ b/main/display/screen/checklist_cache.h
+@@ -24,6 +24,9 @@ typedef struct {
+ /** @brief 清空缓存并开始写入（条目建议放 SPIRAM） */
+ void checklist_cache_begin(void);
+ 
++// Drop data after binding authorization is revoked.
++void checklist_cache_clear(void);
++
+ /** @brief 追加一条缓存项；超出上限时忽略并返回 false */
+ bool checklist_cache_append(const char* id, const char* title, const char* status,
+                             const char* plan_date, const char* plan_time);
 diff --git a/main/display/screen/home_screen/g_teacher_audio.h b/main/display/screen/home_screen/g_teacher_audio.h
 new file mode 100644
 index 0000000..a55c6fa
@@ -927,14 +1267,17 @@ index 0000000..a55c6fa
 +#endif  // G_TEACHER_AUDIO_H
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.cc b/main/display/screen/home_screen/g_teacher_dr01.cc
 new file mode 100644
-index 0000000..dba2197
+index 0000000..66e6458
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.cc
-@@ -0,0 +1,732 @@
+@@ -0,0 +1,805 @@
 +#include "g_teacher_dr01.h"
 +
 +#include <cstdlib>
 +#include <cstring>
++#include <memory>
++
++#include <cJSON.h>
 +
 +#if defined(ESP_PLATFORM)
 +#include <algorithm>
@@ -1020,6 +1363,69 @@ index 0000000..dba2197
 +    return true;
 +}
 +
++// The server validates this Responses object before framing it. Keep parsing
++// bounded on the device as well, and never decode a tool call as chat text.
++bool BoundedJson(const uint8_t* json, size_t size) {
++    unsigned depth = 0;
++    bool in_string = false;
++    for (size_t i = 0; i < size; ++i) {
++        const auto c = json[i];
++        if (in_string && c == '\\') {
++            if (++i == size) return false;
++            // cJSON strings are NUL-terminated; don't accept silently truncated text.
++            if (size - i >= 5 && std::memcmp(json + i, "u0000", 5) == 0) return false;
++        } else if (c == '"') {
++            in_string = !in_string;
++        } else if (!in_string) {
++            if ((c == '{' || c == '[') && ++depth > 16) return false;
++            if (c == '}' || c == ']') {
++                if (depth == 0) return false;
++                --depth;
++            }
++        }
++    }
++    return depth == 0 && !in_string;
++}
++
++bool FieldIs(const cJSON* object, const char* key, const char* value) {
++    const char* actual = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, key));
++    return actual && std::strcmp(actual, value) == 0;
++}
++
++bool ReadReply(const uint8_t* data, size_t size, char (&reply)[kMaxReplyBytes + 1]) {
++    if (!BoundedJson(data, size)) return false;
++    // The caller trimmed trailing whitespace and checked the object envelope.
++    const auto* start = reinterpret_cast<const char*>(data);
++    const char* end = nullptr;
++    const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> root(
++        cJSON_ParseWithLengthOpts(start, size, &end, false), cJSON_Delete);
++    if (!root || end != start + size || !FieldIs(root.get(), "status", "completed")) return false;
++    const auto* output = cJSON_GetObjectItemCaseSensitive(root.get(), "output");
++    if (!cJSON_IsArray(output)) return false;
++    size_t written = 0;
++    bool visible = false;
++    const cJSON* item = nullptr;
++    cJSON_ArrayForEach(item, output) {
++        if (FieldIs(item, "type", "reasoning")) continue;
++        if (!FieldIs(item, "type", "message") || !FieldIs(item, "role", "assistant")) return false;
++        const auto* content = cJSON_GetObjectItemCaseSensitive(item, "content");
++        if (!cJSON_IsArray(content) || !content->child) return false;
++        const cJSON* part = nullptr;
++        cJSON_ArrayForEach(part, content) {
++            const char* text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(part, "text"));
++            if (!text || !FieldIs(part, "type", "output_text")) return false;
++            const size_t n = std::strlen(text);
++            const auto* bytes = reinterpret_cast<const uint8_t*>(text);
++            if (!n || n > kMaxReplyBytes - written || !ValidUtf8(bytes, n, true)) return false;
++            for (size_t i = 0; i < n; ++i) visible |= !IsJsonSpace(bytes[i]);
++            std::memcpy(reply + written, text, n);
++            written += n;
++        }
++    }
++    reply[written] = '\0';
++    return visible;
++}
++
 +} // namespace
 +
 +Error ParseFirstFrame(const uint8_t* frame, size_t size, FrameView& out) {
@@ -1040,8 +1446,6 @@ index 0000000..dba2197
 +    const auto* model_data = frame + kHeaderBytes;
 +    const auto* text_data = model_data + model;
 +    const auto* token_data = text_data + text;
-+    // The server validates the provider JSON. Treat it as opaque, checking only its UTF-8
-+    // object envelope; there is no JSON interpretation, tool parsing, or replay on the Pad.
 +    size_t first = 0;
 +    size_t last = model;
 +    while (first < last && IsJsonSpace(model_data[first])) {
@@ -1065,7 +1469,14 @@ index 0000000..dba2197
 +        // DR01 mandates advertising the schema, but this client never executes device_status.
 +        return Error::kNeedsContinuation;
 +    }
-+    out = {token_data, pcm, reinterpret_cast<const char*>(text_data), text};
++    if (!ReadReply(model_data + first, last - first, out.reply)) {
++        out.reply[0] = '\0';
++        return Error::kInvalidResponse;
++    }
++    out.audio = token_data;
++    out.audio_size = pcm;
++    out.transcript = reinterpret_cast<const char*>(text_data);
++    out.transcript_size = text;
 +    return Error::kOk;
 +}
 +
@@ -1079,6 +1490,7 @@ index 0000000..dba2197
 +    audio_ = nullptr;
 +    audio_size_ = 0;
 +    Wipe(transcript_, sizeof(transcript_));
++    Wipe(reply_, sizeof(reply_));
 +    transcript_size_ = 0;
 +}
 +
@@ -1136,7 +1548,7 @@ index 0000000..dba2197
 +constexpr size_t kRawUploadChunk = 1536; // Multiple of 3: only the final Base64 chunk has padding.
 +constexpr size_t kMaxPcmInputBytes = 8 * 16000 * 2;
 +constexpr int kConnectMs = 8000;
-+constexpr int64_t kUploadUs = 10000000;
++constexpr int64_t kUploadUs = 30'000'000;
 +constexpr int64_t kReplyUs = 82500000; // Server's 75 s processing budget plus envelope delivery.
 +constexpr size_t kReadSlice = 8192;
 +
@@ -1648,6 +2060,7 @@ index 0000000..dba2197
 +    }
 +    std::memcpy(out.transcript_, frame.transcript, frame.transcript_size);
 +    out.transcript_[frame.transcript_size] = '\0';
++    std::memcpy(out.reply_, frame.reply, std::strlen(frame.reply) + 1);
 +    // Move PCM to the aligned beginning in place; retain no provider JSON or duplicate text.
 +    std::memmove(body.data(), frame.audio, frame.audio_size);
 +    Wipe(body.data() + frame.audio_size, length - frame.audio_size);
@@ -1665,10 +2078,10 @@ index 0000000..dba2197
 +} // namespace g_teacher_dr01
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.h b/main/display/screen/home_screen/g_teacher_dr01.h
 new file mode 100644
-index 0000000..4f963de
+index 0000000..7029a65
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.h
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,88 @@
 +#pragma once
 +
 +#include <cstddef>
@@ -1676,6 +2089,7 @@ index 0000000..4f963de
 +
 +namespace g_teacher_dr01 {
 +
++inline constexpr size_t kMaxReplyBytes = 2048;
 +inline constexpr size_t kMaxWavBytes = 260096;
 +inline constexpr unsigned kPcmSampleRateHz = 24000;
 +
@@ -1721,6 +2135,7 @@ index 0000000..4f963de
 +    size_t audio_size() const { return audio_size_; }
 +    const char* text() const { return transcript_; } // NUL-terminated ASR transcript, not reply text.
 +    size_t text_size() const { return transcript_size_; }
++    const char* reply() const { return reply_; }
 +    void Reset();
 +
 +private:
@@ -1729,15 +2144,17 @@ index 0000000..4f963de
 +    size_t audio_size_ = 0;
 +    char transcript_[513] = {};
 +    size_t transcript_size_ = 0;
++    char reply_[kMaxReplyBytes + 1]{};
 +};
 +
-+// No allocation, no network. Views borrow the complete frame and are only populated on kOk.
++// No network. PCM/transcript borrow the frame; the decoded assistant reply is owned here.
 +// transcript is UTF-8 with explicit length; it is not NUL-terminated on the wire.
 +struct FrameView {
 +    const uint8_t* audio = nullptr;
 +    size_t audio_size = 0;
 +    const char* transcript = nullptr;
 +    size_t transcript_size = 0;
++    char reply[kMaxReplyBytes + 1]{};
 +};
 +Error ParseFirstFrame(const uint8_t* frame, size_t size, FrameView& out);
 +
@@ -1753,6 +2170,240 @@ index 0000000..4f963de
 +const char* ErrorMessage(Error error);
 +
 +} // namespace g_teacher_dr01
+diff --git a/main/display/screen/home_screen/g_teacher_history.cc b/main/display/screen/home_screen/g_teacher_history.cc
+new file mode 100644
+index 0000000..d023838
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_history.cc
+@@ -0,0 +1,187 @@
++#include "g_teacher_history.h"
++
++#include <algorithm>
++#include <cerrno>
++#include <cstdio>
++#include <cstring>
++#include <unistd.h>
++
++#ifdef ESP_PLATFORM
++#include "SdCardManager.hpp"
++#include "sd_paths.h"
++#include "usb_virtual_disk.h"
++#include <esp_heap_caps.h>
++#include <freertos/FreeRTOS.h>
++#include <freertos/task.h>
++#include <atomic>
++#include <memory>
++#include <mutex>
++#include <new>
++#endif
++
++namespace GTeacherHistory {
++namespace Storage {
++namespace {
++constexpr uint32_t kMagic = 0x31485447;  // GTH1
++struct Header { uint32_t magic, serial, count, checksum; };
++static_assert(sizeof(Header) == 16 && sizeof(Turn) == 2562);
++constexpr const char* kNames[] = {"turn0.dat", "turn1.dat", "turns.tmp"};
++
++bool Path(char (&path)[96], const char* directory, int slot) {
++    const int len = snprintf(path, sizeof(path), "%s/%s", directory, kNames[slot]);
++    return len > 0 && static_cast<size_t>(len) < sizeof(path);
++}
++
++uint32_t Digest(const Header& h, const Turn* turns) {
++    uint32_t hash = 2166136261u;
++    auto feed = [&hash](const void* p, size_t len) {
++        const auto* bytes = static_cast<const unsigned char*>(p);
++        while (len--) hash = (hash ^ *bytes++) * 16777619u;
++    };
++    feed(&h, sizeof(h) - sizeof(h.checksum));
++    feed(turns, h.count * sizeof(Turn));
++    return hash;
++}
++
++bool Valid(const Turn& turn) {
++    return turn.transcript[0] && turn.reply[0] &&
++           memchr(turn.transcript, 0, sizeof(turn.transcript)) && memchr(turn.reply, 0, sizeof(turn.reply));
++}
++
++enum class ReadResult { Missing, Valid, Invalid, IoError };
++ReadResult ReadSlot(const char* directory, int slot, Data& data) {
++    char path[96];
++    if (!Path(path, directory, slot)) return ReadResult::IoError;
++    FILE* file = fopen(path, "rb");
++    if (!file) return errno == ENOENT ? ReadResult::Missing : ReadResult::IoError;
++    Header h{};
++    bool ok = fread(&h, sizeof(h), 1, file) == 1 && h.magic == kMagic && h.serial != 0 &&
++              h.count > 0 && h.count <= kMaxTurns &&
++              fread(data.turns, sizeof(Turn), h.count, file) == h.count && fgetc(file) == EOF;
++    const bool io_error = ferror(file);
++    if (fclose(file) != 0 || io_error) return ReadResult::IoError;
++    ok = ok && Digest(h, data.turns) == h.checksum && std::all_of(data.turns, data.turns + h.count, Valid);
++    if (!ok) return ReadResult::Invalid;
++    data.serial = h.serial;
++    data.count = h.count;
++    data.slot = slot;
++    return ReadResult::Valid;
++}
++}  // namespace
++
++bool Load(const char* directory, Data& data, Data& scratch) {
++    data.serial = 0;
++    data.count = 0;
++    data.slot = -1;
++    const auto first = ReadSlot(directory, 0, data);
++    const auto second = ReadSlot(directory, 1, scratch);
++    if (second == ReadResult::Valid && (first != ReadResult::Valid || scratch.serial > data.serial)) {
++        data = scratch;
++    }
++    // An I/O failure is different from an invalid record: never overwrite a file we couldn't read.
++    return first != ReadResult::IoError && second != ReadResult::IoError;
++}
++
++bool Store(const char* directory, Data& data, const char* transcript, const char* reply) {
++    Turn next{};
++    if (!transcript || !reply || !*transcript || !*reply ||
++        strlen(transcript) >= sizeof(next.transcript) || strlen(reply) >= sizeof(next.reply) ||
++        data.count > kMaxTurns || data.serial == UINT32_MAX) return false;
++    strcpy(next.transcript, transcript);
++    strcpy(next.reply, reply);
++    const auto moved = std::min(data.count, kMaxTurns - 1);
++    memmove(data.turns + 1, data.turns, moved * sizeof(Turn));
++    data.turns[0] = next;
++    data.count = moved + 1;
++    Header h{kMagic, data.serial + 1, static_cast<uint32_t>(data.count), 0};
++    h.checksum = Digest(h, data.turns);
++    const int slot = data.slot == 0 ? 1 : 0;
++    char tmp[96], target[96], old[96];
++    if (!Path(tmp, directory, 2) || !Path(target, directory, slot) ||
++        (data.slot >= 0 && !Path(old, directory, data.slot))) return false;
++    FILE* file = fopen(tmp, "wb");
++    if (!file) return false;
++    const bool complete = fwrite(&h, sizeof(h), 1, file) == 1 &&
++                          fwrite(data.turns, sizeof(Turn), data.count, file) == data.count &&
++                          fflush(file) == 0 && fsync(fileno(file)) == 0;
++    const bool closed = fclose(file) == 0;
++    // FAT doesn't replace an existing target with rename. Only touch the inactive slot.
++    if (!complete || !closed || (unlink(target) != 0 && errno != ENOENT) || rename(tmp, target) != 0) {
++        unlink(tmp);
++        return false;
++    }
++    if (data.slot >= 0) unlink(old);
++    data.slot = slot;
++    data.serial = h.serial;
++    return true;
++}
++}  // namespace Storage
++
++#ifdef ESP_PLATFORM
++namespace {
++constexpr char kDirectory[] = SD_APP_ROOT "/gteacher";
++using Storage::Data;
++struct FreeData { void operator()(Data* p) const { if (p) { p->~Data(); heap_caps_free(p); } } };
++using DataPtr = std::unique_ptr<Data, FreeData>;
++DataPtr NewData() {
++    auto* mem = heap_caps_malloc(sizeof(Data), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++    return DataPtr(mem ? new (mem) Data : nullptr);
++}
++std::mutex io_mutex, cache_mutex;
++DataPtr cache;
++uint32_t revision = 0;
++std::atomic<bool> loading{false};
++
++bool CardReady() {
++    auto& usb = UsbVirtualDisk::GetInstance();
++    return !usb.IsBusy() && !usb.IsSdExportedToHost() && SdCardManager::GetInstance().IsMounted();
++}
++
++void Publish(DataPtr next) {
++    {
++        std::lock_guard lock(cache_mutex);
++        next.swap(cache);
++        ++revision;
++    }
++}
++
++void LoadWorker(void*) {
++    {
++        std::lock_guard lock(io_mutex);
++        if (CardReady()) {
++            auto data = NewData(), scratch = NewData();
++            if (data && scratch && Storage::Load(kDirectory, *data, *scratch)) Publish(std::move(data));
++            else Publish(nullptr);
++        } else {
++            Publish(nullptr);
++        }
++    }
++    loading.store(false);
++    vTaskDelete(nullptr);
++}
++}  // namespace
++
++void RequestLoad() {
++    if (loading.exchange(true)) return;
++    if (xTaskCreate(LoadWorker, "gteacher_sd", 4096, nullptr, 2, nullptr) != pdPASS) loading.store(false);
++}
++
++Snapshot Read(size_t index, Turn& turn) {
++    std::lock_guard lock(cache_mutex);
++    const auto count = cache ? cache->count : 0;
++    if (count) turn = cache->turns[std::min(index, count - 1)];
++    else { turn.transcript[0] = 0; turn.reply[0] = 0; }
++    return {count, revision};
++}
++
++bool Append(const char* transcript, const char* reply) {
++    std::lock_guard lock(io_mutex);
++    if (!CardReady() || !SdEnsureDir(kDirectory)) return false;
++    auto data = NewData(), scratch = NewData();
++    if (!data || !scratch || !Storage::Load(kDirectory, *data, *scratch)) return false;
++    if (!CardReady() || !Storage::Store(kDirectory, *data, transcript, reply)) return false;
++    Publish(std::move(data));
++    return true;
++}
++#endif  // ESP_PLATFORM
++}  // namespace GTeacherHistory
+diff --git a/main/display/screen/home_screen/g_teacher_history.h b/main/display/screen/home_screen/g_teacher_history.h
+new file mode 100644
+index 0000000..4e9ed95
+--- /dev/null
++++ b/main/display/screen/home_screen/g_teacher_history.h
+@@ -0,0 +1,35 @@
++#pragma once
++
++#include "g_teacher_dr01.h"
++
++namespace GTeacherHistory {
++
++inline constexpr size_t kMaxTurns = 20;
++struct Turn {
++    char transcript[513]{};
++    char reply[g_teacher_dr01::kMaxReplyBytes + 1]{};
++};
++struct Snapshot {
++    size_t count = 0;
++    uint32_t revision = 0;
++};
++
++// UI: request an asynchronous reload, then read bounded copies from RAM.
++void RequestLoad();
++Snapshot Read(size_t index, Turn& turn);  // newest first; clamps index if the list shrank
++
++// Existing voice worker only. Never performs card I/O on LVGL or the app task.
++bool Append(const char* transcript, const char* reply);
++
++namespace Storage {
++// On-disk I/O, shared by the worker and the offline storage test.
++struct Data {
++    uint32_t serial = 0;
++    size_t count = 0;
++    int slot = -1;
++    Turn turns[kMaxTurns]{};
++};
++bool Load(const char* directory, Data& data, Data& scratch);
++bool Store(const char* directory, Data& data, const char* transcript, const char* reply);
++}  // namespace Storage
++}  // namespace GTeacherHistory
 diff --git a/main/display/screen/home_screen/g_teacher_pairing.cc b/main/display/screen/home_screen/g_teacher_pairing.cc
 new file mode 100644
 index 0000000..fab41b6
@@ -2490,12 +3141,13 @@ index 0000000..48ee1f7
 +}  // namespace g_teacher_pairing_wire
 diff --git a/main/display/screen/home_screen/g_teacher_screen.cc b/main/display/screen/home_screen/g_teacher_screen.cc
 new file mode 100644
-index 0000000..a697afc
+index 0000000..c8def9a
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_screen.cc
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,726 @@
 +#include "g_teacher_screen.h"
 +
++#include <algorithm>
 +#include <atomic>
 +#include <cstdio>
 +#include <cstring>
@@ -2505,6 +3157,7 @@ index 0000000..a697afc
 +#include "assets/lang_config.h"
 +#include "boot_key_handler.h"
 +#include "fontpack_lvgl.h"
++#include "g_teacher_history.h"
 +#include "g_teacher_pairing.h"
 +#include "g_teacher_voice.h"
 +#include "ota_confirm_dialog/ota_confirm_dialog.h"
@@ -2538,6 +3191,11 @@ index 0000000..a697afc
 +    bool started = false;
 +};
 +
++struct ChatBubble {
++    lv_obj_t* row = nullptr;
++    lv_obj_t* text = nullptr;
++};
++
 +struct View {
 +    lv_obj_t* body;
 +    int top;
@@ -2546,9 +3204,22 @@ index 0000000..a697afc
 +    int amount = 2;
 +    Page page = Page::Home;
 +    lv_obj_t* voice_status = nullptr;
-+    lv_obj_t* transcript = nullptr;
++    lv_obj_t* playback_done = nullptr;
++    lv_obj_t* chat = nullptr;
++    ChatBubble transcript{};
++    ChatBubble reply{};
 +    lv_timer_t* voice_timer = nullptr;
 +    uint32_t voice_revision = UINT32_MAX;
++    uint32_t history_revision = UINT32_MAX;
++    uint32_t completed = 0;
++    size_t history_index = 0;
++    size_t page_count = 0;
++    bool paging_locked = true;
++    lv_obj_t* prompt = nullptr;
++    lv_obj_t* older = nullptr;
++    lv_obj_t* newer = nullptr;
++    lv_obj_t* page_number = nullptr;
++    GTeacherHistory::Turn history_turn{};
 +    PairView pairing{};
 +};
 +
@@ -2564,13 +3235,13 @@ index 0000000..a697afc
 +const char* VoiceStatus(GTeacherVoice::Status status) {
 +    using Status = GTeacherVoice::Status;
 +    switch (status) {
-+        case Status::Idle: return Local("长按实体 AI 键，松手后发送。", "Hold the physical AI button; release to send.");
++        case Status::Idle: return "";
 +        case Status::Starting: return Local("正在打开麦克风…", "Opening microphone…");
 +        case Status::Recording: return Local("正在录音，松手后发送。", "Recording. Release to send.");
 +        case Status::Limit: return Local("录音已停止，松手后发送。", "Recording stopped. Release to send.");
 +        case Status::Sending: return Local("正在识别并生成回答…", "Recognizing speech and preparing a reply…");
 +        case Status::Playing: return Local("正在播放回答…", "Playing the reply…");
-+        case Status::Done: return Local("播放结束。可再次长按 AI 键。", "Finished. Hold AI again to speak.");
++        case Status::Done: return Local("播放结束。", "Playback finished.");
 +        case Status::TooShort: return Local("没有录到足够的语音，请重按。", "Recording too short. Please try again.");
 +        case Status::NotBound: return Local("请先在菜单的家长设置绑定。", "Bind this device in Menu > Parent settings first.");
 +        case Status::BindingUnavailable: return Local("暂时无法确认绑定，请稍后再试。", "Binding could not be confirmed. Try again shortly.");
@@ -2584,13 +3255,89 @@ index 0000000..a697afc
 +    return "";
 +}
 +
-+void RefreshVoice(View& view) {
++bool PaintBubble(const ChatBubble& bubble, const char* text) {
++    if (std::strcmp(lv_label_get_text(bubble.text), text) == 0) return false;
++    lv_label_set_text(bubble.text, text);
++    if (*text) lv_obj_clear_flag(bubble.row, LV_OBJ_FLAG_HIDDEN);
++    else lv_obj_add_flag(bubble.row, LV_OBJ_FLAG_HIDDEN);
++    return true;
++}
++
++void ShowObject(lv_obj_t* obj, bool show) {
++    if (show) lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
++    else lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
++}
++
++void EnableButton(lv_obj_t* obj, bool enabled) {
++    if (enabled) lv_obj_remove_state(obj, LV_STATE_DISABLED);
++    else lv_obj_add_state(obj, LV_STATE_DISABLED);
++}
++
++bool VoiceActive(GTeacherVoice::Status status) {
++    using S = GTeacherVoice::Status;
++    return status == S::Starting || status == S::Recording || status == S::Limit ||
++           status == S::Sending || status == S::Playing;
++}
++
++void RefreshVoice(View& view, bool page_changed = false) {
 +    if (!view.voice_status) return;
 +    const auto voice = GTeacherVoice::Read();
-+    if (view.voice_revision == voice.revision) return;
++    if (view.completed != voice.completed) {
++        view.completed = voice.completed;
++        page_changed |= view.history_index != 0;
++        view.history_index = 0;
++    }
++    const bool live = voice.transcript[0] && voice.reply[0];
++    // If the write failed, show the current reply as a transient first page.
++    const bool extra = live && !voice.saved;
++    const auto history = GTeacherHistory::Read(view.history_index - (extra && view.history_index > 0),
++                                              view.history_turn);
++    const auto count = std::min(GTeacherHistory::kMaxTurns, history.count + (extra ? 1 : 0));
++    if (view.voice_revision == voice.revision && view.history_revision == history.revision && !page_changed) return;
 +    view.voice_revision = voice.revision;
-+    lv_label_set_text(view.voice_status, VoiceStatus(voice.status));
-+    lv_label_set_text(view.transcript, voice.transcript);
++    view.history_revision = history.revision;
++    view.history_index = count ? std::min(count - 1, view.history_index) : 0;
++    view.page_count = count;
++    view.paging_locked = VoiceActive(voice.status);
++    const bool finished = voice.status == GTeacherVoice::Status::Done;
++    lv_label_set_text(view.voice_status, finished ? "" : VoiceStatus(voice.status));
++    lv_label_set_text(view.playback_done, finished && view.history_index == 0 ? VoiceStatus(voice.status) : "");
++    // A reply remains readable even if the mounted card becomes unavailable.
++    const bool show_live = live && view.history_index == 0 && (extra || !history.count);
++    const bool user_changed = PaintBubble(view.transcript, show_live ? voice.transcript : view.history_turn.transcript);
++    const bool reply_changed = PaintBubble(view.reply, show_live ? voice.reply : view.history_turn.reply);
++    if (page_changed || user_changed || reply_changed) lv_obj_scroll_to_y(view.chat, 0, LV_ANIM_OFF);
++    ShowObject(view.prompt, !count && !live);
++    const bool show_navigation = history.count != 0;
++    ShowObject(view.older, show_navigation);
++    ShowObject(view.newer, show_navigation);
++    ShowObject(view.page_number, show_navigation);
++    if (show_navigation) {
++        char text[20];
++        snprintf(text, sizeof(text), "%u / %u", static_cast<unsigned>(view.history_index + 1),
++                 static_cast<unsigned>(count));
++        lv_label_set_text(view.page_number, text);
++        EnableButton(view.older, !view.paging_locked && view.history_index + 1 < count);
++        EnableButton(view.newer, !view.paging_locked && view.history_index > 0);
++    }
++}
++
++template <bool Older>
++void TurnHistoryPage(lv_event_t* event) {
++    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
++    if (&view != active_view || view.page != Page::Home || IsObscured() ||
++        leaving.load(std::memory_order_acquire)) return;
++    // A button event may arrive before the next 40 ms voice tick.
++    RefreshVoice(view);
++    if (view.paging_locked || view.page_count == 0) return;
++    if constexpr (Older) {
++        if (view.history_index + 1 >= view.page_count) return;
++        ++view.history_index;
++    } else {
++        if (!view.history_index) return;
++        --view.history_index;
++    }
++    RefreshVoice(view, true);
 +}
 +
 +void SetPairText(lv_obj_t* label, const char*& cached, const char* next) {
@@ -2915,6 +3662,96 @@ index 0000000..a697afc
 +    }
 +}
 +
++ChatBubble CreateChatBubble(lv_obj_t* chat, const char* name, bool user) {
++    auto* row = lv_obj_create(chat);
++    lv_obj_remove_style_all(row);
++    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
++    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
++    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
++    lv_obj_set_flex_align(row, user ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
++                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
++    auto* bubble = lv_obj_create(row);
++    lv_obj_remove_style_all(bubble);
++    lv_obj_clear_flag(bubble, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_flag(bubble, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
++    lv_obj_set_size(bubble, LV_PCT(82), LV_SIZE_CONTENT);
++    lv_obj_set_style_bg_opa(bubble, LV_OPA_COVER, 0);
++    lv_obj_set_style_bg_color(bubble, user ? lv_color_hex(0xe8e8e8) : lv_color_white(), 0);
++    lv_obj_set_style_border_color(bubble, lv_color_black(), 0);
++    lv_obj_set_style_border_width(bubble, 1, 0);
++    lv_obj_set_style_radius(bubble, 12, 0);
++    lv_obj_set_style_pad_all(bubble, 12, 0);
++    lv_obj_set_style_pad_row(bubble, 4, 0);
++    lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
++    auto* speaker = lv_label_create(bubble);
++    lv_label_set_text(speaker, name);
++    lv_obj_add_flag(speaker, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
++    auto* text = lv_label_create(bubble);
++    lv_obj_set_width(text, LV_PCT(100));
++    lv_obj_set_height(text, LV_SIZE_CONTENT);
++    lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
++    if (auto* font = fontpack_lv_font_get(30, 2)) lv_obj_set_style_text_font(text, font, 0);
++    // A swipe starting on text must reach the shared chat viewport.
++    lv_obj_clear_flag(text, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_flag(text, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_flag(text, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
++    lv_label_set_text(text, "");
++    lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
++    return {row, text};
++}
++
++void CreateChat(View& view) {
++    constexpr int kPromptY = 135;
++    constexpr int kChatTop = 236;
++    constexpr int kBottomInset = 12;
++    constexpr int kFooterHeight = 48;
++    constexpr int kFooterGap = 8;
++    constexpr int kPagerHeight = 48;
++    view.prompt = Label(view, Local("按住 AI 键说话", "Hold AI to speak"), kPromptY);
++    lv_obj_align(view.prompt, LV_ALIGN_TOP_RIGHT, -24, view.top + kPromptY);
++    lv_obj_set_style_text_align(view.prompt, LV_TEXT_ALIGN_RIGHT, 0);
++
++    view.voice_status = Label(view, "", 170);
++    lv_obj_set_height(view.voice_status, 60);
++    view.playback_done = Label(view, "", 0);
++    lv_obj_set_height(view.playback_done, kFooterHeight);
++    lv_obj_set_style_text_align(view.playback_done, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(view.playback_done, LV_ALIGN_BOTTOM_MID, 0, -kBottomInset - kPagerHeight - kFooterGap);
++    // On a newest-first list the left button goes back to older conversations.
++    view.older = Button(view, Local("上一轮", "Older"), 144, kPagerHeight, LV_ALIGN_BOTTOM_MID,
++                        -140, -kBottomInset, TurnHistoryPage<true>);
++    view.newer = Button(view, Local("下一轮", "Newer"), 144, kPagerHeight, LV_ALIGN_BOTTOM_MID,
++                        140, -kBottomInset, TurnHistoryPage<false>);
++    view.page_number = Label(view, "", 0);
++    lv_obj_set_width(view.page_number, 112);
++    lv_obj_set_style_text_align(view.page_number, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(view.page_number, LV_ALIGN_BOTTOM_MID, 0, -kBottomInset - 7);
++
++    view.chat = lv_obj_create(view.body);
++    lv_obj_remove_style_all(view.chat);
++    lv_obj_add_flag(view.chat, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_add_flag(view.chat, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_set_scroll_dir(view.chat, LV_DIR_VER);
++    lv_obj_set_scrollbar_mode(view.chat, LV_SCROLLBAR_MODE_AUTO);
++    lv_obj_clear_flag(view.chat, LV_OBJ_FLAG_SCROLL_MOMENTUM);
++    lv_obj_clear_flag(view.chat, LV_OBJ_FLAG_SCROLL_ELASTIC);
++    lv_obj_set_style_bg_color(view.chat, lv_color_black(), LV_PART_SCROLLBAR);
++    lv_obj_set_style_bg_opa(view.chat, LV_OPA_COVER, LV_PART_SCROLLBAR);
++    lv_obj_set_style_width(view.chat, 4, LV_PART_SCROLLBAR);
++    lv_obj_set_flex_flow(view.chat, LV_FLEX_FLOW_COLUMN);
++    lv_obj_set_style_pad_row(view.chat, 12, 0);
++    lv_obj_update_layout(view.body);
++    const int height = lv_obj_get_height(view.body) - view.top - kChatTop -
++                       kBottomInset - kFooterHeight - kPagerHeight - 2 * kFooterGap;
++    lv_obj_set_size(view.chat, LV_PCT(88), height > 0 ? height : 1);
++    lv_obj_align(view.chat, LV_ALIGN_TOP_MID, 0, view.top + kChatTop);
++    view.transcript = CreateChatBubble(view.chat, Local("我", "Me"), true);
++    view.reply = CreateChatBubble(view.chat, GTeacherScreen::Name(), false);
++}
++
 +void Show(View& view, Page page) {
 +    const bool was_parents = view.page == Page::Parents;
 +    const bool is_parents = page == Page::Parents;
@@ -2932,24 +3769,19 @@ index 0000000..a697afc
 +    lv_obj_clean(view.body);
 +    view.direction = nullptr;
 +    view.voice_status = nullptr;
-+    view.transcript = nullptr;
++    view.playback_done = nullptr;
++    view.chat = nullptr;
++    view.prompt = view.older = view.newer = view.page_number = nullptr;
++    view.transcript = {};
++    view.reply = {};
 +    view.pairing = {};
 +    switch (page) {
 +        case Page::Home: {
 +            Header(view, GTeacherScreen::Name(), nullptr, Local("菜单", "Menu"), Go<Page::Menu>);
-+            Label(view, Local("按住 AI 键说话", "Hold AI to speak"), 142);
-+            Label(view, Local("松手后上传录音并直接回答，不先确认转写。", "Releasing sends the recording for an answer without first confirming the transcript."), 208);
-+            view.voice_status = lv_label_create(view.body);
-+            lv_obj_set_width(view.voice_status, LV_PCT(88));
-+            lv_obj_set_height(view.voice_status, 96);
-+            lv_label_set_long_mode(view.voice_status, LV_LABEL_LONG_DOT);
-+            lv_obj_align(view.voice_status, LV_ALIGN_TOP_MID, 0, view.top + 334);
-+            view.transcript = lv_label_create(view.body);
-+            lv_obj_set_width(view.transcript, LV_PCT(88));
-+            lv_obj_set_height(view.transcript, 200);
-+            lv_label_set_long_mode(view.transcript, LV_LABEL_LONG_DOT);
-+            lv_obj_align(view.transcript, LV_ALIGN_TOP_MID, 0, view.top + 438);
-+            view.voice_revision = UINT32_MAX;
++            CreateChat(view);
++            view.voice_revision = view.history_revision = UINT32_MAX;
++            view.history_index = 0;
++            GTeacherHistory::RequestLoad();
 +            RefreshVoice(view);
 +            break;
 +        }
@@ -3059,10 +3891,10 @@ index 0000000..2239e09
 +}
 diff --git a/main/display/screen/home_screen/g_teacher_voice.cc b/main/display/screen/home_screen/g_teacher_voice.cc
 new file mode 100644
-index 0000000..07318ac
+index 0000000..360ea12
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_voice.cc
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,280 @@
 +#include "g_teacher_voice.h"
 +
 +#include "application.h"
@@ -3070,6 +3902,7 @@ index 0000000..07318ac
 +#include "boot_key_handler.h"
 +#include "g_teacher_audio.h"
 +#include "g_teacher_dr01.h"
++#include "g_teacher_history.h"
 +#include "g_teacher_pairing.h"
 +
 +#include <atomic>
@@ -3084,7 +3917,7 @@ index 0000000..07318ac
 +
 +namespace GTeacherVoice {
 +namespace {
-+constexpr char kModelAlias[] = "fast";
++constexpr char kModelAlias[] = "pad";
 +constexpr size_t kMinSamples = 1600;  // 100 ms after the long-press threshold
 +constexpr size_t kMaxSamples = 8 * 16000;
 +constexpr size_t kWavHeader = 44;
@@ -3099,6 +3932,7 @@ index 0000000..07318ac
 +    g_teacher_audio::Capture capture;
 +    g_teacher_dr01::Response response;
 +    g_teacher_dr01::Error result = g_teacher_dr01::Error::kCancelled;
++    bool saved = false;
 +};
 +
 +std::mutex mutex;
@@ -3187,6 +4021,10 @@ index 0000000..07318ac
 +    {
 +        std::unique_ptr<Job> job(static_cast<Job*>(arg));
 +        Request(*job);
++        if (job->result == g_teacher_dr01::Error::kOk &&
++            job->generation == generation.load(std::memory_order_acquire)) {
++            job->saved = GTeacherHistory::Append(job->response.text(), job->response.reply());
++        }
 +        std::lock_guard lock(mutex);
 +        if (job->generation == generation.load(std::memory_order_relaxed)) ready = std::move(job);
 +        worker_busy = false;
@@ -3246,7 +4084,7 @@ index 0000000..07318ac
 +    if (job->result != g_teacher_dr01::Error::kOk) { Set(Status::Failed); return; }
 +    if (!ApplicationCanUseAudio()) { Set(Status::Unavailable); return; }
 +    const auto& r = job->response;
-+    if (r.text_size() >= sizeof(state.transcript) || !r.text() || !r.audio_size()) {
++    if (r.text_size() >= sizeof(state.transcript) || !r.text()[0] || !r.reply()[0] || !r.audio_size()) {
 +        Set(Status::Failed);
 +        return;
 +    }
@@ -3255,8 +4093,10 @@ index 0000000..07318ac
 +        return;
 +    }
 +    audio_owned = true;
-+    std::memcpy(state.transcript, r.text(), r.text_size());
-+    state.transcript[r.text_size()] = 0;
++    std::memcpy(state.transcript, r.text(), r.text_size() + 1);
++    std::memcpy(state.reply, r.reply(), std::strlen(r.reply()) + 1);
++    state.completed++;
++    state.saved = job->saved;
 +    Set(Status::Playing);
 +}
 +}  // namespace
@@ -3272,6 +4112,7 @@ index 0000000..07318ac
 +        if (worker_busy) { Set(Status::Busy); return; }
 +        hold_id = hold;
 +        state.transcript[0] = 0;
++        state.reply[0] = 0;
 +        turn = generation.fetch_add(1, std::memory_order_acq_rel) + 1;
 +        Set(Status::Starting);
 +    }
@@ -3330,18 +4171,21 @@ index 0000000..07318ac
 +    audio_owned = false;
 +    ready.reset();
 +    state.transcript[0] = 0;
++    state.reply[0] = 0;
 +    Set(Status::Idle);
 +}
 +}  // namespace GTeacherVoice
 diff --git a/main/display/screen/home_screen/g_teacher_voice.h b/main/display/screen/home_screen/g_teacher_voice.h
 new file mode 100644
-index 0000000..7431c31
+index 0000000..0a59284
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_voice.h
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,30 @@
 +#pragma once
 +
 +#include <cstdint>
++
++#include "g_teacher_dr01.h"
 +
 +namespace GTeacherVoice {
 +
@@ -3353,7 +4197,10 @@ index 0000000..7431c31
 +struct Snapshot {
 +    Status status = Status::Idle;
 +    uint32_t revision = 0;
++    uint32_t completed = 0;
++    bool saved = false;
 +    char transcript[513]{};
++    char reply[g_teacher_dr01::kMaxReplyBytes + 1]{};
 +};
 +
 +// Called from the display thread. The hold must still be the original debounced BOOT hold.
@@ -3513,6 +4360,26 @@ index bf86a9d..5acada3 100644
      const uint32_t gen = s_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
      s_pending_percent.store(0, std::memory_order_release);
      s_last_prog_ui_us.store(0, std::memory_order_release);
+diff --git a/main/display/screen/settings_screen/settings_screen.cc b/main/display/screen/settings_screen/settings_screen.cc
+index c8fe079..37c6549 100644
+--- a/main/display/screen/settings_screen/settings_screen.cc
++++ b/main/display/screen/settings_screen/settings_screen.cc
+@@ -54,7 +54,6 @@ static const char* TabNameTheme() { return Lang::Strings::SETTINGS_TAB_THEME; }
+ static const char* TabNameLanguage() { return Lang::Strings::SETTINGS_TAB_LANGUAGE; }
+ static const char* TabNameHaptic() { return Lang::Strings::SETTINGS_TAB_HAPTIC; }
+ static const char* TabNamePower() { return Lang::Strings::SETTINGS_TAB_POWER; }
+-static const char* TabNameConversation() { return Lang::Strings::SETTINGS_TAB_CONVERSATION; }
+ static const char* TabNameStorage() { return Lang::Strings::SETTINGS_TAB_STORAGE; }
+ static const char* TabNameBluetooth() { return Lang::Strings::SETTINGS_TAB_BLUETOOTH; }
+ static const char* TabNameTest() { return Lang::Strings::SETTINGS_TAB_TEST; }
+@@ -68,7 +67,6 @@ static constexpr SettingsTabEntry kTabs[] = {
+     {SettingsTab::kLanguage, TabNameLanguage},
+     {SettingsTab::kHaptic, TabNameHaptic},
+     {SettingsTab::kPower, TabNamePower},
+-    {SettingsTab::kConversation, TabNameConversation},
+     {SettingsTab::kStorage, TabNameStorage},
+     {SettingsTab::kBluetooth, TabNameBluetooth},
+     {SettingsTab::kTest, TabNameTest},
 diff --git a/main/display/screen/standby_screen/standby_screen.cc b/main/display/screen/standby_screen/standby_screen.cc
 index ffa3713..a89078d 100644
 --- a/main/display/screen/standby_screen/standby_screen.cc
@@ -3535,142 +4402,6 @@ index ffa3713..a89078d 100644
      ESP_LOGI(TAG, "show overlay on screen=%p", static_cast<void*>(under));
      EnsureStandbyPortrait();
  
-diff --git a/partitions/v1/16m.csv b/partitions/v1/16m.csv
-index 4e0c0ea..54b6008 100644
---- a/partitions/v1/16m.csv
-+++ b/partitions/v1/16m.csv
-@@ -9,3 +9,4 @@ ota_1,     app,  ota_1,    0x580000, 5M,
- resources, data, spiffs,   0xa80000, 400K,
- font_data, data, 0x40,     0xae4000, 5M,
- coredump,  data, coredump, 0xfe4000, 64K,
-+gteacher_cfg, data, nvs,  0xff4000, 48K,
-diff --git a/main/display/screen/settings_screen/settings_screen.cc b/main/display/screen/settings_screen/settings_screen.cc
-index c8fe079..37c6549 100644
---- a/main/display/screen/settings_screen/settings_screen.cc
-+++ b/main/display/screen/settings_screen/settings_screen.cc
-@@ -54,7 +54,6 @@ static const char* TabNameTheme() { return Lang::Strings::SETTINGS_TAB_THEME; }
- static const char* TabNameLanguage() { return Lang::Strings::SETTINGS_TAB_LANGUAGE; }
- static const char* TabNameHaptic() { return Lang::Strings::SETTINGS_TAB_HAPTIC; }
- static const char* TabNamePower() { return Lang::Strings::SETTINGS_TAB_POWER; }
--static const char* TabNameConversation() { return Lang::Strings::SETTINGS_TAB_CONVERSATION; }
- static const char* TabNameStorage() { return Lang::Strings::SETTINGS_TAB_STORAGE; }
- static const char* TabNameBluetooth() { return Lang::Strings::SETTINGS_TAB_BLUETOOTH; }
- static const char* TabNameTest() { return Lang::Strings::SETTINGS_TAB_TEST; }
-@@ -68,7 +67,6 @@ static constexpr SettingsTabEntry kTabs[] = {
-     {SettingsTab::kLanguage, TabNameLanguage},
-     {SettingsTab::kHaptic, TabNameHaptic},
-     {SettingsTab::kPower, TabNamePower},
--    {SettingsTab::kConversation, TabNameConversation},
-     {SettingsTab::kStorage, TabNameStorage},
-     {SettingsTab::kBluetooth, TabNameBluetooth},
-     {SettingsTab::kTest, TabNameTest},
-diff --git a/main/api_endpoints.h b/main/api_endpoints.h
-index a91c78f..87784f4 100644
---- a/main/api_endpoints.h
-+++ b/main/api_endpoints.h
-@@ -118,28 +118,23 @@ inline std::string AsrAudioRecordsUrl(const char* original_name) {
-     return base + original_name;
- }
- 
-+inline constexpr char kFlashDuckChecklistBase[] =
-+    "https://pie.meetlife.com.cn/pi-api/api/devices/flashduck/checklist";
-+
- inline std::string ChecklistItemsAllUrl() {
--    return Url(kChecklistItemsAll);
-+    return kFlashDuckChecklistBase;
- }
- 
- inline std::string ChecklistItemUrl(const char* item_id) {
--    std::string base = Url(kChecklistItemPrefix);
--    if (base.empty()) {
--        return base;
--    }
-     if (item_id == nullptr || item_id[0] == '\0') {
--        return base;
-+        return std::string();
-     }
--    return base + item_id;
-+    return std::string(kFlashDuckChecklistBase) + "/" + item_id;
- }
- 
--// POST /items/{id}/complete
- inline std::string ChecklistItemCompleteUrl(const char* item_id) {
--    std::string base = ChecklistItemUrl(item_id);
--    if (base.empty() || kChecklistItemCompleteSuffix[0] == '\0') {
--        return std::string();
--    }
--    return base + kChecklistItemCompleteSuffix;
-+    const std::string base = ChecklistItemUrl(item_id);
-+    return base.empty() ? std::string() : base + "/complete";
- }
- 
- inline std::string WeatherLatestUrl() {
-diff --git a/main/application.cc b/main/application.cc
-index bfe9241..66bae6f 100644
---- a/main/application.cc
-+++ b/main/application.cc
-@@ -1296,13 +1296,13 @@ void Application::Start() {
-     // 开机未连上：勿 EnsureNetworkReady 再空等（会硬占网续扫）
-     // 配网 SoftAP / 4G 未真正上网时 IsNetworkReady=false，一律跳过联网任务
-     if (board.IsNetworkReady() && !board.IsWifiConfigMode()) {
-+        TaskScreen::EnsureCacheSynced();
-         if (api::HasHost()) {
--            TaskScreen::EnsureCacheSynced();
-             // sync 仅 POST：等 warmup 缓存就绪后组包，不再扫盘 Peek
-             reader::book_progress_sync::RequestBootReport();
-             device_wifi_location::RequestBootReport();
-         } else {
--            ESP_LOGI(TAG, "skip boot checklist/book sync/wifi-loc: cloud endpoints blank");
-+            ESP_LOGI(TAG, "skip book sync/wifi-loc: cloud endpoints blank");
-         }
-     } else {
-         ESP_LOGW(TAG, "skip boot checklist/book sync/wifi-loc: network not ready");
-diff --git a/main/display/screen/checklist_cache.cc b/main/display/screen/checklist_cache.cc
-index 95ad82e..e0b1283 100644
---- a/main/display/screen/checklist_cache.cc
-+++ b/main/display/screen/checklist_cache.cc
-@@ -27,6 +27,14 @@ static bool EnsureStorageLocked()
-     return s_items != nullptr;
- }
- 
-+void checklist_cache_clear(void)
-+{
-+    std::lock_guard<std::mutex> lock(s_mu);
-+    s_count = 0;
-+    s_ready = false;
-+    s_writing = false;
-+}
-+
- void checklist_cache_begin(void)
- {
-     std::lock_guard<std::mutex> lock(s_mu);
-@@ -59,10 +67,10 @@ bool checklist_cache_append(const char* id, const char* title, const char* statu
- void checklist_cache_end(void)
- {
-     std::lock_guard<std::mutex> lock(s_mu);
--    s_writing = false;
--    if (s_items != nullptr) {
-+    if (s_writing && s_items != nullptr) {
-         s_ready = true;
-     }
-+    s_writing = false;
- }
- 
- bool checklist_cache_ready(void)
-diff --git a/main/display/screen/checklist_cache.h b/main/display/screen/checklist_cache.h
-index ccf7df5..5eb2b77 100644
---- a/main/display/screen/checklist_cache.h
-+++ b/main/display/screen/checklist_cache.h
-@@ -24,6 +24,9 @@ typedef struct {
- /** @brief 清空缓存并开始写入（条目建议放 SPIRAM） */
- void checklist_cache_begin(void);
- 
-+// Drop data after binding authorization is revoked.
-+void checklist_cache_clear(void);
-+
- /** @brief 追加一条缓存项；超出上限时忽略并返回 false */
- bool checklist_cache_append(const char* id, const char* title, const char* status,
-                             const char* plan_date, const char* plan_time);
 diff --git a/main/display/screen/task_screen/task_cache.cc b/main/display/screen/task_screen/task_cache.cc
 index fbe18c5..ea9647d 100644
 --- a/main/display/screen/task_screen/task_cache.cc
@@ -3881,54 +4612,6 @@ index fbe18c5..ea9647d 100644
      if (!ok && err.empty()) {
          err = Lang::Strings::TASK_COMPLETE_FAIL;
      }
-diff --git a/main/display/screen/task_screen/task_list.cc b/main/display/screen/task_screen/task_list.cc
-index 3ff6542..f43e229 100644
---- a/main/display/screen/task_screen/task_list.cc
-+++ b/main/display/screen/task_screen/task_list.cc
-@@ -2,6 +2,7 @@
- #include "task_screen_priv.h"
- 
- #include "task_list.h"
-+#include "checklist_cache.h"
- #include "api_endpoints.h"
- #include "api_http.h"
- #include "assets/lang_config.h"
-@@ -168,6 +169,12 @@ void Task_AsyncApplyBatch(void* p) {
-         delete msg;
-         return;
-     }
-+    if (!checklist_cache_ready()) {
-+        Task_ApplyFromCache();
-+        Task_SetStatusText(msg->err[0] ? msg->err : Lang::Strings::TASK_BATCH_FAIL, true);
-+        delete msg;
-+        return;
-+    }
-     if (msg->ok_n > 0) {
-         if (msg->op == BatchOp::kDelete) {
-             for (int i = 0; i < msg->ok_n; ++i) {
-@@ -219,22 +226,6 @@ bool Task_BatchHttpOne(BatchOp op, const char* id, std::string& err) {
-     } else {
-         ok = Task_HttpJson("POST", api::ChecklistItemCompleteUrl(id), body, err);
-     }
--    if (ok && !body.empty()) {
--        cJSON* root = cJSON_Parse(body.c_str());
--        if (root != nullptr) {
--            cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
--            if (!cJSON_IsNumber(code) || code->valueint != 0) {
--                ok = false;
--                cJSON* m = cJSON_GetObjectItemCaseSensitive(root, "msg");
--                if (cJSON_IsString(m) && m->valuestring != nullptr) {
--                    err = m->valuestring;
--                } else {
--                    err = op == BatchOp::kDelete ? Lang::Strings::TASK_DELETE_FAIL : Lang::Strings::TASK_COMPLETE_FAIL;
--                }
--            }
--            cJSON_Delete(root);
--        }
--    }
-     return ok;
- }
- 
 diff --git a/main/display/screen/task_screen/task_checklist_http.h b/main/display/screen/task_screen/task_checklist_http.h
 new file mode 100644
 index 0000000..d5f1cd1
@@ -4032,3 +4715,96 @@ index 0000000..d5f1cd1
 +    return ok;
 +}
 +}  // namespace task_checklist
+diff --git a/main/display/screen/task_screen/task_list.cc b/main/display/screen/task_screen/task_list.cc
+index 3ff6542..f43e229 100644
+--- a/main/display/screen/task_screen/task_list.cc
++++ b/main/display/screen/task_screen/task_list.cc
+@@ -2,6 +2,7 @@
+ #include "task_screen_priv.h"
+ 
+ #include "task_list.h"
++#include "checklist_cache.h"
+ #include "api_endpoints.h"
+ #include "api_http.h"
+ #include "assets/lang_config.h"
+@@ -168,6 +169,12 @@ void Task_AsyncApplyBatch(void* p) {
+         delete msg;
+         return;
+     }
++    if (!checklist_cache_ready()) {
++        Task_ApplyFromCache();
++        Task_SetStatusText(msg->err[0] ? msg->err : Lang::Strings::TASK_BATCH_FAIL, true);
++        delete msg;
++        return;
++    }
+     if (msg->ok_n > 0) {
+         if (msg->op == BatchOp::kDelete) {
+             for (int i = 0; i < msg->ok_n; ++i) {
+@@ -219,22 +226,6 @@ bool Task_BatchHttpOne(BatchOp op, const char* id, std::string& err) {
+     } else {
+         ok = Task_HttpJson("POST", api::ChecklistItemCompleteUrl(id), body, err);
+     }
+-    if (ok && !body.empty()) {
+-        cJSON* root = cJSON_Parse(body.c_str());
+-        if (root != nullptr) {
+-            cJSON* code = cJSON_GetObjectItemCaseSensitive(root, "code");
+-            if (!cJSON_IsNumber(code) || code->valueint != 0) {
+-                ok = false;
+-                cJSON* m = cJSON_GetObjectItemCaseSensitive(root, "msg");
+-                if (cJSON_IsString(m) && m->valuestring != nullptr) {
+-                    err = m->valuestring;
+-                } else {
+-                    err = op == BatchOp::kDelete ? Lang::Strings::TASK_DELETE_FAIL : Lang::Strings::TASK_COMPLETE_FAIL;
+-                }
+-            }
+-            cJSON_Delete(root);
+-        }
+-    }
+     return ok;
+ }
+ 
+diff --git a/main/ota.cc b/main/ota.cc
+index cb0b2b3..1986f1b 100644
+--- a/main/ota.cc
++++ b/main/ota.cc
+@@ -13,6 +13,7 @@
+ #include <esp_app_format.h>
+ #include <esp_app_desc.h>
+ #include <esp_timer.h>
++#include <sdkconfig.h>
+ #include <esp_efuse.h>
+ #include <esp_efuse_table.h>
+ #ifdef SOC_HMAC_SUPPORTED
+@@ -213,17 +214,20 @@ esp_err_t Ota::CheckResponse(bool chat_only) {
+         cJSON *server_time = cJSON_GetObjectItem(root, "server_time");
+         if (cJSON_IsObject(server_time)) {
+             cJSON *timestamp = cJSON_GetObjectItem(server_time, "timestamp");
+-            cJSON *timezone_offset = cJSON_GetObjectItem(server_time, "timezone_offset");
+         
+             if (cJSON_IsNumber(timestamp)) {
+                 // 设置系统时间
+                 struct timeval tv;
+                 double ts = timestamp->valuedouble;
+             
+-                // 如果有时区偏移，计算本地时间
++                // Pad 的 Unix 时间戳保持 UTC，显示时由板级 TZ 转换。
++                // 其他固件继续保留原 OTA 时间行为。
++#if !CONFIG_BOARD_TYPE_METALIO_E_INK_4
++                cJSON *timezone_offset = cJSON_GetObjectItem(server_time, "timezone_offset");
+                 if (cJSON_IsNumber(timezone_offset)) {
+-                    ts += (timezone_offset->valueint * 60 * 1000); // 转换分钟为毫秒
++                    ts += (timezone_offset->valueint * 60 * 1000);
+                 }
++#endif
+             
+                 tv.tv_sec = (time_t)(ts / 1000);  // 转换毫秒为秒
+                 tv.tv_usec = (suseconds_t)((long long)ts % 1000) * 1000;  // 剩余的毫秒转换为微秒
+diff --git a/partitions/v1/16m.csv b/partitions/v1/16m.csv
+index 4e0c0ea..54b6008 100644
+--- a/partitions/v1/16m.csv
++++ b/partitions/v1/16m.csv
+@@ -9,3 +9,4 @@ ota_1,     app,  ota_1,    0x580000, 5M,
+ resources, data, spiffs,   0xa80000, 400K,
+ font_data, data, 0x40,     0xae4000, 5M,
+ coredump,  data, coredump, 0xfe4000, 64K,
++gteacher_cfg, data, nvs,  0xff4000, 48K,

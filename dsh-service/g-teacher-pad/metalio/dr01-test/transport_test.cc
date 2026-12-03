@@ -19,7 +19,7 @@ size_t consumed;
 int connects, reads, writes, delays, disposals, entropy;
 int cancel_mode;
 bool stall_read, alloc_fail;
-int64_t now;
+int64_t now, upload_pause, upload_started_at;
 void* heap_caps_malloc(size_t n, uint32_t caps) {
     if (alloc_fail && (caps & MALLOC_CAP_SPIRAM)) return nullptr;
     return std::malloc(n);
@@ -37,7 +37,8 @@ int esp_tls_conn_new_async(const char* host,int len,int port,const esp_tls_cfg_t
     return ++connects == 1 ? 0 : 1;
 }
 ssize_t esp_tls_conn_write(esp_tls_t*, const void* p, size_t n) {
-    if (++writes%5==0) return ESP_TLS_ERR_SSL_WANT_WRITE;
+    if (++writes == 1) upload_started_at = now;
+    if (now - upload_started_at < upload_pause || writes%5 == 0) return ESP_TLS_ERR_SSL_WANT_WRITE;
     n = std::min(n,size_t{193});
     sent.append(static_cast<const char*>(p),n);
     return n;
@@ -52,7 +53,8 @@ ssize_t esp_tls_conn_read(esp_tls_t*,void* p,size_t n) {
 bool cancelled(void*) { return cancel_mode == 1 || (cancel_mode == 2 && reads > 0) || (cancel_mode == 3 && writes > 0); }
 std::string frame(const std::string& cont = {}, const std::string& audio = std::string("\xff\xd4\x01\x00",4)) {
     std::string f = "DR01";
-    std::string model = "{\"status\":\"completed\"}", transcript = "测试";
+    std::string model = R"({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"这是回答。"}]}]})";
+    std::string transcript = "测试";
     for (size_t n : {model.size(), transcript.size(), cont.size(), audio.size()}) {
         for (int i = 24; i >= 0; i -= 8) f += static_cast<char>(n >> i);
     }
@@ -83,13 +85,14 @@ int main(int argc,char** argv) {
         sent.clear(); received = wire; consumed = 0; connects = reads = writes = delays = disposals = 0; now = 0; cancel_mode = mode;
         assert(TranscribeAndReply(request,out) == expected);
         assert(connects <= 2 && disposals <= 1);
-        if (expected != Error::kOk) assert(!out.audio() && out.audio_size()==0 && !*out.text() && out.text_size()==0);
+        if (expected != Error::kOk) assert(!out.audio() && out.audio_size()==0 && !*out.text() && out.text_size()==0 && !*out.reply());
     };
     auto valid = response(frame());
     test(valid, Error::kOk);
     assert(out.audio_size()==4 && out.audio()[0]==0xff && out.audio()[1]==0xd4 && out.audio()[2]==1 && out.audio()[3]==0);
     assert(reinterpret_cast<uintptr_t>(out.audio())%alignof(int16_t)==0);
     assert(std::string(out.text(),out.text_size())=="测试" && out.text()[out.text_size()]==0);
+    assert(std::string(out.reply()) == "这是回答。");
     std::ofstream(std::string(argv[1])+"/request",std::ios::binary).write(sent.data(),sent.size());
     const auto uuid_one = sent.substr(sent.find("Idempotency-Key:"),53);
     test(valid, Error::kOk);
@@ -120,6 +123,13 @@ int main(int argc,char** argv) {
     test(valid, Error::kCancelled,1); assert(sent.empty() && connects==0);
     test(valid, Error::kCancelled,2); assert(reads==1);
     test(valid, Error::kCancelled,3); assert(writes==1);
+    upload_pause = 29'000'000;
+    test(valid, Error::kOk);
+    assert(!sent.empty() && reads > 0);
+    upload_pause = 31'000'000;
+    test(valid, Error::kTimeout);
+    assert(now - upload_started_at == 30'000'000 && sent.empty() && reads == 0);
+    upload_pause = 0;
     stall_read = true; test(valid, Error::kTimeout); stall_read = false;
     alloc_fail = true; test(valid, Error::kOutOfMemory); alloc_fail = false;
     request.device_key = "injected\r\nHost: bogus"; test(valid, Error::kInvalidRequest); assert(sent.empty());
