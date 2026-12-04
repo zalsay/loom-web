@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import struct
 import subprocess
 import tempfile
 
@@ -49,6 +48,7 @@ def check_wire(out):
     assert "G 老师" in instructions and "不要调用任何工具" in instructions
     assert request == {
         "audio_model": "test_pad-17",
+        "audio_format": "opus",
         "input": [],
         "tools": [
             {
@@ -64,16 +64,16 @@ def check_wire(out):
         "parallel_tool_calls": False,
         "include": ["reasoning.encrypted_content"],
     }
-    expected = (
-        b"RIFF" + struct.pack("<I", 3136) + b"WAVEfmt "
-        + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
-        + b"data" + struct.pack("<I", 3100) + bytes((i * 17) % 256 for i in range(44, 3144))
-    )
-    check_audio(audio, expected)
-    for pcm_bytes in (3100, 3102, 3104, 256000):
-        msg = decode_request(out / f"request-{pcm_bytes}")
-        check_audio(msg["audio"], (out / f"wav-{pcm_bytes}").read_bytes())
-    print("DR01 transport: exact HTTP/JSON, padding, full eight-second upload and mocked failures passed")
+    def packets(frames):
+        return b"".join(b"\x00\x5a" + bytes((i * 17 + frame) % 256 for i in range(90))
+                        for frame in range(frames))
+
+    check_audio(audio, packets(1))
+    for frames in (21, 22, 23, 134):
+        msg = decode_request(out / f"request-{frames}")
+        assert msg["audio_format"] == "opus"
+        check_audio(msg["audio"], packets(frames))
+    print("DR01 transport: exact Opus HTTP/JSON and Base64, eight-second upload and mocked failures passed")
 
 
 def main():
@@ -88,11 +88,12 @@ def main():
     common = [*compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic", "-g",
               "-fsanitize=address,undefined", "-I", str(src), str(src / "g_teacher_dr01.cc")]
     cjson = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcjson"], text=True))
+    mbedcrypto = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "mbedcrypto"], text=True))
     with tempfile.TemporaryDirectory(prefix="dr01-test-") as work:
         out = Path(work)
         for name, flags in (("frame_test", []), ("transport_test", ["-DESP_PLATFORM", "-I", str(HERE / "stubs")])):
             exe = out / name
-            subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), *cjson, "-o", str(exe)], check=True)
+            subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), *cjson, *(mbedcrypto if flags else []), "-o", str(exe)], check=True)
             subprocess.run([str(exe), *([work] if name == "transport_test" else [])], check=True)
         check_wire(out)
 

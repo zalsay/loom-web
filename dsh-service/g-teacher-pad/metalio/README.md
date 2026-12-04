@@ -7,6 +7,7 @@
 - Pad 连 Wi-Fi 后，进入「G 老师 → 菜单 → 家长设置」。打开只查询状态；点「获取绑定码」才请求四位码（保留前导零，有效期最多 180 秒）。家长登录网页，在「我的设备」中填写「赛博鸭绑定码」，再点「绑定赛博鸭」。Pad 沿用 CAM 的 FlashDuck 类型；不是小 π 绑定入口。退出、待机、升级时停止配对并清除画面上的码。
 - 首次取码时从设备随机源生成 32 字节身份密钥，保存到 `gteacher_cfg` / `gt_binding` / `identity_v1`，不写入成品镜像。公用配对端点是固定 HTTPS 的 `/pi-api/api/devices/flashduck/pairing/{start,status}`。不需要生成旧试用 token，不运行旧的 [provision_voice.py](<dsh-service/g-teacher-pad/metalio/provision_voice.py>)，不共享密钥和包含它的 Flash 备份。
 - 桌面或 G 老师中长按实体 AI 键（BOOT/GPIO0，约 500 ms）录音，最多 8 秒，松手才提交。一次按键只发送一次 HTTPS DR01 请求（`POST /model-request/v1/responses`、`Authorization: FlashDuck <device_key>`、`audio_model=pad`）。Pad 不传账号、也不另发计费请求。服务器每次按当前绑定解析账号，沿用既有余额预检和 `working_model` 用量结算；一个已受理请求不因随后换绑而变更结算账号。配对查询不调用语音模型。语音不自动重试、没有用户 token 回退、不执行设备工具或续跑；本地绑定标记不是扣费授权。
+- 新 Pad 的 DR01 首步发送 `audio_format=opus`：16 kHz 单声道、60 ms 一包、12 kbit/s 固定码率。每包前缀为两字节大端长度，整段再做标准 Base64，仍使用原 JSON 请求。8 秒录音最多 134 包，音频负载 12,328 字节，Base64 后 16,440 字节（不含 JSON 其他字段）。设备不再生成上传用 WAV；服务端解码为原 ASR 所需的 WAV，旧 Pad 的 WAV 请求仍兼容。先更新 model-request，再更新 Pad 固件。
 - Pad 的 DR01 请求体上传时限为 30 秒，与服务端的请求体读取时限对齐；连接和等待回复的时限不变。
 - 松手前退出、待机或升级会取消；松手后退出可停止后续播放，但撤不回已传数据或已发生用量。返回经过校验后，右侧显示「我」的转写，左侧显示「G 老师」的答复，并播放 24 kHz 单声道答复。气泡正文优先使用 30 px 字号，长消息换行，手指从气泡文字开始拖动也能纵向滚动；「播放结束」显示于底部，其余状态提示仍在气泡之外。每页显示一轮，可从底部翻看最近的本地聊天历史。保留原厂阅读器/待机按键路由，不保证原厂云服务可用。
 - G 老师复用现有 PCM 播放任务：第一帧前由电源策略开启扬声器功放，播完（含 DMA 尾帧）或取消后释放，不切换原厂语音状态。
@@ -67,5 +68,7 @@ python3 -B "$M/dr01-test/run.py" "$FW"
 python3 -B "$M/pairing-test/run.py" "$FW"
 bash "$M/state-test/run.sh" "$FW"
 ```
+
+语音控制器离线测试需要 `pkg-config` 可发现的 `opus`；DR01 测试需要 `libcjson` 和 `mbedcrypto`。
 
 离线测试编译相同的状态机、页面、网络协议和控制器，替换硬件、NVS、单调时钟和 TLS 传输。不能证明真实 GPIO、音频、墨水屏刷新、绑定或计费端到端行为。

@@ -5,15 +5,21 @@
 #include "board.h"
 #include "boot_key_handler.h"
 #include "g_teacher_dr01.h"
-#include <esp_heap_caps.h>
-#include <freertos/task.h>
 #include "g_teacher_pairing.h"
 
+#include <esp_heap_caps.h>
+#include <freertos/idf_additions.h>
+#include <freertos/task.h>
+#include <opus.h>
+
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <iostream>
+#include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -31,7 +37,7 @@ constexpr char kReplyText[] = "试试把纸折起来。";
 constexpr std::array<uint8_t, 6> kReply{0x34, 0x12, 0x00, 0x00, 0xff, 0xff};
 constexpr size_t kMax = 128000;
 
-enum class Context { Display, App, Worker };
+enum class Context { Display, App, Worker, Encoder };
 struct Fake {
     Context context = Context::Display;
     uint32_t held = 0;
@@ -41,7 +47,11 @@ struct Fake {
     bool factory_voice = false;
     DeviceState device_state = kDeviceStateIdle;
     bool allow_worker = true;
-    bool allow_wav = true;
+    bool allow_opus_alloc = true;
+    bool allow_encoder = true;
+    bool cancel_in_encoder = false;
+    bool encoder_notified = false;
+    bool encoder_parked = false;
     bool sd_available = false;
     bool capturing = false;
     bool playing = false;
@@ -50,12 +60,12 @@ struct Fake {
     void* capture_context = nullptr;
     int ensure_calls = 0, begin_calls = 0, stop_calls = 0, take_calls = 0;
     int cancel_calls = 0, play_calls = 0, key_loads = 0;
-    int requests = 0, tasks_deleted = 0, wav_allocations = 0, save_calls = 0;
+    int requests = 0, tasks_deleted = 0, opus_allocations = 0, save_calls = 0;
     Dr::Error result = Dr::Error::kOk;
     std::function<void()> during_request;
     std::deque<std::function<void()>> app;
     std::deque<std::pair<TaskFunction_t, void*>> worker;
-    std::vector<uint8_t> wav;
+    std::vector<uint8_t> opus;
 } f;
 
 int16_t Sample(size_t i) { return static_cast<int16_t>(static_cast<int>(i % 2001) - 1000); }
@@ -70,7 +80,7 @@ void Check(Status status, const char* text = "", const char* reply = nullptr) {
 void Reset() {
     f.held = 0;
     Voice::Cancel();
-    assert(f.app.empty() && f.worker.empty() && f.wav_allocations == 0);
+    assert(f.app.empty() && f.worker.empty() && f.opus_allocations == 0);
     f = {};
     Check(Status::Idle);
 }
@@ -124,24 +134,25 @@ void Release() {
 
 void NoSubmission() { assert(f.worker.empty() && f.requests == 0 && f.play_calls == 0); }
 
-uint32_t Little(size_t offset, size_t bytes) {
-    uint32_t n = 0;
-    for (size_t i = 0; i < bytes; ++i) n |= uint32_t(f.wav.at(offset + i)) << (8 * i);
-    return n;
-}
-
-void CheckWav(size_t samples) {
-    assert(f.wav.size() == 44 + samples * 2);
-    assert(f.wav.size() <= Dr::kMaxWavBytes);
-    assert(!std::memcmp(f.wav.data(), "RIFF", 4));
-    assert(!std::memcmp(f.wav.data() + 8, "WAVEfmt ", 8));
-    assert(!std::memcmp(f.wav.data() + 36, "data", 4));
-    assert(Little(4, 4) == f.wav.size() - 8);
-    assert(Little(16, 4) == 16 && Little(20, 2) == 1 && Little(22, 2) == 1);
-    assert(Little(24, 4) == 16000 && Little(28, 4) == 32000);
-    assert(Little(32, 2) == 2 && Little(34, 2) == 16);
-    assert(Little(40, 4) == samples * 2);
-    for (size_t i = 0; i < samples; ++i) assert(Little(44 + i * 2, 2) == static_cast<uint16_t>(Sample(i)));
+void CheckOpus(size_t samples) {
+    constexpr int kFrameSamples = 960;
+    constexpr size_t kPacketBytes = 90;
+    const size_t expected = (samples + kFrameSamples - 1) / kFrameSamples;
+    assert(f.opus.size() == expected * (2 + kPacketBytes));
+    int status = 0;
+    std::unique_ptr<OpusDecoder, decltype(&opus_decoder_destroy)> decoder(
+        opus_decoder_create(16000, 1, &status), opus_decoder_destroy);
+    assert(decoder && status == OPUS_OK);
+    std::array<int16_t, kFrameSamples> decoded{};
+    int amplitude = 0;
+    for (size_t off = 0; off < f.opus.size(); off += 2 + kPacketBytes) {
+        const auto* p = f.opus.data() + off;
+        assert(((unsigned(p[0]) << 8) | p[1]) == kPacketBytes);
+        assert(opus_packet_get_nb_channels(p + 2) == 1);
+        assert(opus_decode(decoder.get(), p + 2, kPacketBytes, decoded.data(), kFrameSamples, 0) == kFrameSamples);
+        for (auto sample : decoded) amplitude = std::max(amplitude, std::abs(int(sample)));
+    }
+    assert(amplitude > 0);
 }
 
 void QueueFinish() {
@@ -167,7 +178,7 @@ void Normal() {
     assert(f.worker.size() == 1 && f.requests == 0 && f.stop_calls == 1 && f.take_calls == 1);
     QueueFinish();
     assert(f.requests == 1 && f.begin_calls == 1);
-    CheckWav(1600);
+    CheckOpus(1600);
     RunApp();
     Check(Status::Playing, kTranscript, kReplyText);
     assert(f.playing && f.play_calls == 1 && f.save_calls == 1 && Voice::Read().saved);
@@ -235,7 +246,7 @@ void CaptureLimit() {
     Check(Status::Sending);
     QueueFinish();
     assert(f.requests == 1);
-    CheckWav(kMax);
+    CheckOpus(kMax);
     RunApp();
     Check(Status::Playing, kTranscript);
 }
@@ -407,7 +418,16 @@ void OfflineFailures() {
     Start();
     f.samples = 4096;
     Release();
-    f.allow_wav = false;
+    f.allow_opus_alloc = false;
+    QueueFinish();
+    RunApp();
+    Check(Status::Failed);
+    NoSubmission();
+    Reset();
+    Start();
+    f.samples = 4096;
+    Release();
+    f.allow_encoder = false;
     QueueFinish();
     RunApp();
     Check(Status::Failed);
@@ -421,6 +441,17 @@ void OfflineFailures() {
     RunApp();
     Check(Status::Unsupported);
     assert(f.requests == 1 && f.play_calls == 0);
+}
+void CancelWhileEncoding() {
+    Start();
+    f.samples = 4096;
+    Release();
+    f.cancel_in_encoder = true;
+    RunWorker();
+    Voice::Poll();
+    Check(Status::Idle);
+    NoSubmission();
+    assert(f.opus_allocations == 0 && f.app.empty());
 }
 }  // namespace
 
@@ -498,13 +529,55 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char* name, uint32_t stack, void
 }
 void vTaskDelete(TaskHandle_t task) { assert(f.context == Context::Worker && !task); ++f.tasks_deleted; }
 
+struct EncoderParked {};
+BaseType_t xTaskCreateWithCaps(TaskFunction_t fn, const char* name, uint32_t stack, void* arg,
+                              unsigned priority, TaskHandle_t* handle, unsigned caps) {
+    assert(f.context == Context::Worker && std::string_view(name) == "gteacher_opus" && stack >= 26624);
+    assert(priority > 0 && handle && caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!f.allow_encoder) return 0;
+    *handle = reinterpret_cast<void*>(2);
+    f.encoder_notified = f.encoder_parked = false;
+    if (f.cancel_in_encoder) {
+        f.context = Context::Display;
+        Voice::Cancel();
+    }
+    f.context = Context::Encoder;
+    try { fn(arg); } catch (const EncoderParked&) {}
+    f.context = Context::Worker;
+    return pdPASS;
+}
+TaskHandle_t xTaskGetCurrentTaskHandle() { assert(f.context == Context::Worker); return reinterpret_cast<void*>(1); }
+void xTaskNotifyGive(TaskHandle_t task) {
+    assert(f.context == Context::Encoder && task == reinterpret_cast<void*>(1) && !f.encoder_notified);
+    f.encoder_notified = true;
+}
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks) {
+    assert(f.context == Context::Worker && clear == pdTRUE && ticks == portMAX_DELAY && f.encoder_notified);
+    f.encoder_notified = false;
+    return 1;
+}
+void vTaskSuspend(TaskHandle_t task) {
+    assert(f.context == Context::Encoder && !task);
+    f.encoder_parked = true;
+    throw EncoderParked{}; // FreeRTOS parks this task until it is deleted.
+}
+eTaskState eTaskGetState(TaskHandle_t task) {
+    assert(f.context == Context::Worker && task == reinterpret_cast<void*>(2));
+    return f.encoder_parked ? eSuspended : eRunning;
+}
+void vTaskDelay(TickType_t) { assert(false); }
+void vTaskDeleteWithCaps(TaskHandle_t task) {
+    assert(f.context == Context::Worker && task == reinterpret_cast<void*>(2) && f.encoder_parked);
+    f.encoder_parked = false;
+}
+
 void* heap_caps_malloc(size_t bytes, unsigned caps) {
     assert(f.context == Context::Worker && caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!f.allow_wav) return nullptr;
-    ++f.wav_allocations;
+    if (!f.allow_opus_alloc) return nullptr;
+    ++f.opus_allocations;
     return std::malloc(bytes);
 }
-void heap_caps_free(void* p) { assert(p && f.wav_allocations == 1); --f.wav_allocations; std::free(p); }
+void heap_caps_free(void* p) { assert(p && f.opus_allocations == 1); --f.opus_allocations; std::free(p); }
 
 namespace g_teacher_dr01 {
 Response::~Response() { Reset(); }
@@ -519,7 +592,7 @@ Error TranscribeAndReply(const Request& request, Response& out) {
     assert(!std::strcmp(request.device_key, kKey) && !std::strcmp(request.audio_model, kAlias));
     assert(request.is_cancelled && !request.is_cancelled(request.cancel_context));
     ++f.requests;
-    f.wav.assign(request.wav, request.wav + request.wav_size);
+    f.opus.assign(request.opus, request.opus + request.opus_size);
     if (f.during_request) {
         // Explicit scheduling point: no real threads, locks, timers or transport delays.
         f.context = Context::Display;
@@ -540,21 +613,22 @@ Error TranscribeAndReply(const Request& request, Response& out) {
 
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
-        {"press / release, PCM WAV, playback completion", Normal},
+        {"press / release, Opus upload, playback completion", Normal},
         {"release before application task (with and without display poll)", ReleasedBeforeApp},
         {"zero, superseded and stale hold IDs", StaleHold},
         {"empty, short and oversized capture", ShortAndOversizedCapture},
-        {"8 s limit waits for release and submits exactly 128,000 samples", CaptureLimit},
+        {"8 s limit waits for release and submits 134 Opus packets", CaptureLimit},
         {"cancel during recording and reject duplicate hold", CancelRecording},
         {"cancel before display or application starts capture", CancelNotYetStarted},
         {"cancel before worker starts", CancelWorkerQueued},
+        {"cancel before codec work does not upload and frees buffer", CancelWhileEncoding},
         {"cancel during request, suppress late success, worker busy and recovery", CancelLateResult},
         {"cancel after result but before application finish", CancelFinishQueued},
         {"cancel stops active playback and clears transcript", StopPlayback},
         {"unbound Pad prevents capture", Unbound},
         {"revocation, billing rejection and offline states do not replay or play", BillingAndNetwork},
         {"factory boot readiness, voice and device state guard recording/playback", FactoryBusy},
-        {"worker launch failure, WAV allocation failure and unsupported continuation", OfflineFailures},
+        {"worker launch failure, Opus allocation/launch failure and unsupported continuation", OfflineFailures},
     };
     for (const auto& [name, test] : cases) {
         Reset();

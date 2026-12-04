@@ -64,20 +64,18 @@ std::string response(const std::string& binary, std::string extra = {}) {
     return "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
            std::to_string(binary.size()) + "\r\n" + extra + "\r\n" + binary;
 }
-void le(std::vector<uint8_t>& v, size_t off, unsigned val, size_t n) {
-    while (n--) { v[off++] = val; val >>= 8; }
-}
-std::vector<uint8_t> wav(unsigned pcm) {
-    std::vector<uint8_t> v(44+pcm);
-    std::memcpy(v.data(), "RIFF", 4); le(v,4,v.size()-8,4); std::memcpy(v.data()+8,"WAVEfmt ",8);
-    le(v,16,16,4); le(v,20,1,2); le(v,22,1,2); le(v,24,16000,4); le(v,28,32000,4); le(v,32,2,2); le(v,34,16,2);
-    std::memcpy(v.data()+36,"data",4); le(v,40,pcm,4);
-    for (size_t i=44;i<v.size();++i) v[i] = i*17;
+std::vector<uint8_t> opus(unsigned frames, unsigned bytes = 90) {
+    std::vector<uint8_t> v;
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        v.push_back(static_cast<uint8_t>(bytes >> 8));
+        v.push_back(static_cast<uint8_t>(bytes));
+        for (unsigned i = 0; i < bytes; ++i) v.push_back(static_cast<uint8_t>(i * 17 + frame));
+    }
     return v;
 }
 int main(int argc,char** argv) {
     assert(argc==2);
-    auto sample = wav(3100);
+    auto sample = opus(1);
     constexpr char kKey[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     Request request{kKey, sample.data(), sample.size(), cancelled, nullptr, "test_pad-17"};
     Response out;
@@ -136,13 +134,14 @@ int main(int argc,char** argv) {
     request.device_key = kKey;
     request.audio_model="invalid\"alias"; test(valid, Error::kInvalidRequest); assert(sent.empty());
     request.audio_model="test_pad";
-    sample[24]=0; test(valid,Error::kInvalidRequest); assert(sent.empty());
-    for (unsigned bytes : {3100, 3102, 3104, 256000}) {
-        auto samples = wav(bytes);
-        request.wav = samples.data(); request.wav_size = samples.size();
-        // Simulate a fast TLS writer for the maximum upload while still exercising streaming.
+    for (auto bad : {std::vector<uint8_t>{0}, opus(1, 0), opus(1, 1001), opus(135)}) {
+        request.opus = bad.data(); request.opus_size = bad.size();
+        test(valid, Error::kInvalidRequest); assert(sent.empty() && connects == 0);
+    }
+    for (unsigned frames : {21u, 22u, 23u, 134u}) {
+        auto samples = opus(frames);
+        request.opus = samples.data(); request.opus_size = samples.size();
         test(valid, Error::kOk);
-        std::ofstream(std::string(argv[1])+"/request-"+std::to_string(bytes),std::ios::binary).write(sent.data(),sent.size());
-        std::ofstream(std::string(argv[1])+"/wav-"+std::to_string(bytes),std::ios::binary).write(reinterpret_cast<const char*>(samples.data()),samples.size());
+        std::ofstream(std::string(argv[1])+"/request-"+std::to_string(frames),std::ios::binary).write(sent.data(),sent.size());
     }
 }

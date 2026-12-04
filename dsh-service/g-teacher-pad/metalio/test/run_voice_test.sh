@@ -36,10 +36,12 @@ if [[ ${2:-} == --header-nav-only ]]; then
     exit 0
 fi
 
+read -r -a opus_cflags <<< "$(pkg-config --cflags opus)"
+read -r -a opus_libs <<< "$(pkg-config --libs opus)"
 cp -- "$home/g_teacher_voice.cc" "$work/g_teacher_voice.cc"
 "${CXX:-c++}" "${flags[@]}" -DESP_PLATFORM \
     -I "$test_dir/voice_stubs" -I "$home" -I "$screen" \
-    "$work/g_teacher_voice.cc" "$test_dir/voice_test.cc" -o "$work/voice_test"
+    "${opus_cflags[@]}" "$work/g_teacher_voice.cc" "$test_dir/voice_test.cc" "${opus_libs[@]}" -o "$work/voice_test"
 "$work/voice_test"
 
 if [[ ${2:-} == --with-page ]]; then

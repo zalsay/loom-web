@@ -1267,10 +1267,10 @@ index 0000000..a55c6fa
 +#endif  // G_TEACHER_AUDIO_H
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.cc b/main/display/screen/home_screen/g_teacher_dr01.cc
 new file mode 100644
-index 0000000..66e6458
+index 0000000..b19c915
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.cc
-@@ -0,0 +1,805 @@
+@@ -0,0 +1,759 @@
 +#include "g_teacher_dr01.h"
 +
 +#include <cstdlib>
@@ -1290,6 +1290,7 @@ index 0000000..66e6458
 +#include "esp_random.h"
 +#include "esp_timer.h"
 +#include "esp_tls.h"
++#include <mbedtls/base64.h>
 +#include "freertos/FreeRTOS.h"
 +#include "freertos/task.h"
 +#endif
@@ -1533,7 +1534,7 @@ index 0000000..66e6458
 +    "Idempotency-Key: %s\r\n"
 +    "Content-Length: %u\r\n\r\n";
 +constexpr char kJsonPrefix[] =
-+    "{\"audio_model\":\"%s\","
++    "{\"audio_model\":\"%s\",\"audio_format\":\"opus\","
 +    "\"instructions\":\"你是 G 老师。用简洁自然的中文，只给一个现在可以尝试的小步骤。"
 +    "如果信息不足，只问一个简短的问题。不要调用任何工具，也不要声称已经操作设备。\","
 +    "\"input\":[],"
@@ -1545,58 +1546,25 @@ index 0000000..66e6458
 +constexpr char kJsonSuffix[] = "\"}";
 +constexpr size_t kMaxErrorBody = 256;
 +constexpr size_t kScratchBytes = 8192; // Also a hard bound on the complete HTTP header block.
-+constexpr size_t kRawUploadChunk = 1536; // Multiple of 3: only the final Base64 chunk has padding.
-+constexpr size_t kMaxPcmInputBytes = 8 * 16000 * 2;
++// Reserve one Base64 quartet for mbedTLS's terminating NUL and keep the raw
++// slice a multiple of 3, so only the last slice can add padding.
++constexpr size_t kOpusUploadSlice = (kScratchBytes / 4 - 1) * 3;
 +constexpr int kConnectMs = 8000;
 +constexpr int64_t kUploadUs = 30'000'000;
 +constexpr int64_t kReplyUs = 82500000; // Server's 75 s processing budget plus envelope delivery.
 +constexpr size_t kReadSlice = 8192;
 +
 +static_assert(sizeof(kJsonPrefix) + 64 + sizeof(kJsonSuffix) <= 24 * 1024);
-+static_assert(kRawUploadChunk / 3 * 4 <= kScratchBytes);
-+
-+uint16_t ReadLe16(const uint8_t* p) {
-+    return p[0] | (uint16_t{p[1]} << 8);
-+}
-+
-+uint32_t ReadLe32(const uint8_t* p) {
-+    return ReadLe16(p) | (uint32_t{ReadLe16(p + 2)} << 16);
-+}
-+
-+bool ValidWav(const uint8_t* wav, size_t n) {
-+    if (!wav || n < 44 || n > kMaxWavBytes || std::memcmp(wav, "RIFF", 4) != 0 ||
-+        std::memcmp(wav + 8, "WAVE", 4) != 0 || ReadLe32(wav + 4) != n - 8) {
-+        return false;
++bool ValidOpus(const uint8_t* data, size_t size) {
++    if (!data || size == 0 || size > kOpusMaxBytes) return false;
++    for (size_t frames = 0; size != 0; ++frames) {
++        if (frames == kOpusMaxFrames || size < 2) return false;
++        const size_t packet = (size_t{data[0]} << 8) | data[1];
++        if (packet == 0 || packet > kOpusMaxPacketBytes || packet > size - 2) return false;
++        data += 2 + packet;
++        size -= 2 + packet;
 +    }
-+    bool format_seen = false;
-+    bool data_seen = false;
-+    for (size_t i = 12; i < n;) {
-+        if (n - i < 8) {
-+            return false;
-+        }
-+        const auto* header = wav + i;
-+        const size_t len = ReadLe32(header + 4);
-+        i += 8;
-+        if (len > n - i || (len == n - i && len % 2 != 0)) {
-+            return false;
-+        }
-+        const auto* p = wav + i;
-+        if (std::memcmp(header, "fmt ", 4) == 0) {
-+            if (format_seen || (len != 16 && (len != 18 || ReadLe16(p + 16) != 0)) ||
-+                ReadLe16(p) != 1 || ReadLe16(p + 2) != 1 || ReadLe32(p + 4) != 16000 ||
-+                ReadLe32(p + 8) != 32000 || ReadLe16(p + 12) != 2 || ReadLe16(p + 14) != 16) {
-+                return false;
-+            }
-+            format_seen = true;
-+        } else if (std::memcmp(header, "data", 4) == 0) {
-+            if (!format_seen || data_seen || len == 0 || len % 2 != 0 || len > kMaxPcmInputBytes) {
-+                return false;
-+            }
-+            data_seen = true;
-+        }
-+        i += len + len % 2;
-+    }
-+    return data_seen;
++    return true;
 +}
 +
 +bool IsAlphaNum(char c) {
@@ -1643,23 +1611,6 @@ index 0000000..66e6458
 +        out[j++] = hex[bytes[i] & 0x0f];
 +    }
 +    out[j] = '\0';
-+}
-+
-+size_t EncodeBase64(const uint8_t* p, size_t n, char* out) {
-+    constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-+    size_t j = 0;
-+    for (size_t i = 0; i < n;) {
-+        const uint8_t a = p[i++];
-+        const bool have_b = i < n;
-+        const uint8_t b = have_b ? p[i++] : 0;
-+        const bool have_c = i < n;
-+        const uint8_t c = have_c ? p[i++] : 0;
-+        out[j++] = alphabet[a >> 2];
-+        out[j++] = alphabet[((a & 3) << 4) | (b >> 4)];
-+        out[j++] = have_b ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
-+        out[j++] = have_c ? alphabet[c & 63] : '=';
-+    }
-+    return j;
 +}
 +
 +class Buffer {
@@ -1977,7 +1928,7 @@ index 0000000..66e6458
 +        return Error::kCancelled;
 +    }
 +    if (!ValidDeviceKey(request.device_key) || !ValidAlias(request.audio_model) ||
-+        !ValidWav(request.wav, request.wav_size)) {
++        !ValidOpus(request.opus, request.opus_size)) {
 +        return Error::kInvalidRequest;
 +    }
 +    Buffer scratch(kScratchBytes, MALLOC_CAP_8BIT);
@@ -1992,7 +1943,7 @@ index 0000000..66e6458
 +    }
 +    char uuid[37];
 +    NewUuid(uuid);
-+    const size_t encoded_length = 4 * ((request.wav_size + 2) / 3);
++    const size_t encoded_length = 4 * ((request.opus_size + 2) / 3);
 +    const unsigned upload_length = prefix + encoded_length + sizeof(kJsonSuffix) - 1;
 +    const int headers = std::snprintf(buffer, kScratchBytes, kRequestHeaders, request.device_key, uuid, upload_length);
 +    if (headers < 0 || static_cast<size_t>(headers) >= kScratchBytes) {
@@ -2011,12 +1962,15 @@ index 0000000..66e6458
 +    if (auto e = connection.Write(json_prefix.data(), prefix); e != Error::kOk) {
 +        return e;
 +    }
-+    for (size_t i = 0; i < request.wav_size;) {
++    for (size_t i = 0; i < request.opus_size;) {
 +        if (auto e = connection.Check(); e != Error::kOk) {
 +            return e;
 +        }
-+        const size_t raw = std::min(kRawUploadChunk, request.wav_size - i);
-+        const size_t encoded = EncodeBase64(request.wav + i, raw, buffer);
++        const size_t raw = std::min(kOpusUploadSlice, request.opus_size - i);
++        size_t encoded = 0;
++        if (mbedtls_base64_encode(scratch.data(), kScratchBytes, &encoded, request.opus + i, raw) != 0) {
++            return Error::kInvalidRequest;
++        }
 +        if (auto e = connection.Write(buffer, encoded); e != Error::kOk) {
 +            return e;
 +        }
@@ -2078,10 +2032,10 @@ index 0000000..66e6458
 +} // namespace g_teacher_dr01
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.h b/main/display/screen/home_screen/g_teacher_dr01.h
 new file mode 100644
-index 0000000..7029a65
+index 0000000..514b7f7
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.h
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,94 @@
 +#pragma once
 +
 +#include <cstddef>
@@ -2090,7 +2044,13 @@ index 0000000..7029a65
 +namespace g_teacher_dr01 {
 +
 +inline constexpr size_t kMaxReplyBytes = 2048;
-+inline constexpr size_t kMaxWavBytes = 260096;
++inline constexpr int kOpusSampleRate = 16000;
++inline constexpr int kOpusFrameMs = 60;
++inline constexpr size_t kOpusFrameSamples = kOpusSampleRate * kOpusFrameMs / 1000;
++inline constexpr size_t kOpusMaxSamples = 8 * kOpusSampleRate;
++inline constexpr size_t kOpusMaxFrames = (kOpusMaxSamples + kOpusFrameSamples - 1) / kOpusFrameSamples;
++inline constexpr size_t kOpusMaxPacketBytes = 1000;
++inline constexpr size_t kOpusMaxBytes = 20 * 1024;
 +inline constexpr unsigned kPcmSampleRateHz = 24000;
 +
 +enum class Error {
@@ -2116,8 +2076,8 @@ index 0000000..7029a65
 +
 +struct Request {
 +    const char* device_key = nullptr;  // 64 lowercase hex digits; never a pairing code or user token.
-+    const uint8_t* wav = nullptr;      // Complete 16 kHz mono PCM16LE RIFF/WAVE file.
-+    size_t wav_size = 0;
++    const uint8_t* opus = nullptr;     // Repeated [big-endian uint16 length][60 ms mono Opus packet].
++    size_t opus_size = 0;
 +    bool (*is_cancelled)(void*) = nullptr;
 +    void* cancel_context = nullptr;
 +    const char* audio_model = nullptr; // Exact enabled alias, 1–64 ASCII [A-Za-z0-9._-], initial alphanumeric.
@@ -3891,10 +3851,10 @@ index 0000000..2239e09
 +}
 diff --git a/main/display/screen/home_screen/g_teacher_voice.cc b/main/display/screen/home_screen/g_teacher_voice.cc
 new file mode 100644
-index 0000000..360ea12
+index 0000000..fd88f7b
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_voice.cc
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,332 @@
 +#include "g_teacher_voice.h"
 +
 +#include "application.h"
@@ -3905,6 +3865,8 @@ index 0000000..360ea12
 +#include "g_teacher_history.h"
 +#include "g_teacher_pairing.h"
 +
++#include <algorithm>
++#include <array>
 +#include <atomic>
 +#include <cstring>
 +#include <memory>
@@ -3913,14 +3875,24 @@ index 0000000..360ea12
 +
 +#include <esp_heap_caps.h>
 +#include <freertos/FreeRTOS.h>
++#include <freertos/idf_additions.h>
 +#include <freertos/task.h>
++#include <opus.h>
 +
 +namespace GTeacherVoice {
 +namespace {
 +constexpr char kModelAlias[] = "pad";
 +constexpr size_t kMinSamples = 1600;  // 100 ms after the long-press threshold
-+constexpr size_t kMaxSamples = 8 * 16000;
-+constexpr size_t kWavHeader = 44;
++constexpr size_t kMaxSamples = g_teacher_audio::kCaptureRate * g_teacher_audio::kMaxCaptureSeconds;
++constexpr int kOpusBitrate = 12000;
++constexpr size_t kPacketBytes = kOpusBitrate * g_teacher_dr01::kOpusFrameMs / 8000;
++constexpr size_t kFramedPacketBytes = 2 + kPacketBytes;
++constexpr uint32_t kPsrCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
++constexpr size_t kOpusStackBytes = 2048 * 13; // Same task stack budget as AudioService's opus_codec.
++static_assert(kMaxSamples == g_teacher_dr01::kOpusMaxSamples);
++static_assert(g_teacher_audio::kCaptureRate == g_teacher_dr01::kOpusSampleRate);
++static_assert(kPacketBytes <= g_teacher_dr01::kOpusMaxPacketBytes);
++static_assert(g_teacher_dr01::kOpusMaxFrames * kFramedPacketBytes <= g_teacher_dr01::kOpusMaxBytes);
 +
 +struct DeviceKey {
 +    char hex[65]{};
@@ -3964,17 +3936,59 @@ index 0000000..360ea12
 +    return app.IsBootReady() && !app.IsXiaozhiVoiceActive() && app.GetDeviceState() == kDeviceStateIdle;
 +}
 +
-+void Put16(uint8_t* out, uint16_t n) {
-+    out[0] = n & 255u;
-+    out[1] = n >> 8;
-+}
-+
-+void Put32(uint8_t* out, uint32_t n) {
-+    Put16(out, n & 65535u);
-+    Put16(out + 2, n >> 16);
-+}
-+
 +struct HeapFree { void operator()(uint8_t* p) const { heap_caps_free(p); } };
++
++struct EncodeJob {
++    const g_teacher_audio::Capture& capture;
++    uint8_t* output;
++    void* turn;
++    TaskHandle_t waiter;
++    g_teacher_dr01::Error result = g_teacher_dr01::Error::kCancelled;
++};
++
++g_teacher_dr01::Error EncodeOpus(const EncodeJob& job) {
++    using namespace g_teacher_dr01;
++    if (IsCancelled(job.turn)) return Error::kCancelled;
++    int status = OPUS_OK;
++    // Reuse the libopus codec already linked for factory audio. The factory
++    // wrapper does not expose bitrate or VBR controls; use per-turn state and
++    // fixed-rate VOIP here so even noisy eight-second input fits the budget.
++    std::unique_ptr<OpusEncoder, decltype(&opus_encoder_destroy)> encoder(
++        opus_encoder_create(kOpusSampleRate, 1, OPUS_APPLICATION_VOIP, &status), opus_encoder_destroy);
++    if (!encoder) return status == OPUS_ALLOC_FAIL ? Error::kOutOfMemory : Error::kInvalidRequest;
++    if (opus_encoder_ctl(encoder.get(), OPUS_SET_COMPLEXITY(0)) != OPUS_OK ||
++        opus_encoder_ctl(encoder.get(), OPUS_SET_BITRATE(kOpusBitrate)) != OPUS_OK ||
++        opus_encoder_ctl(encoder.get(), OPUS_SET_VBR(0)) != OPUS_OK ||
++        opus_encoder_ctl(encoder.get(), OPUS_SET_DTX(0)) != OPUS_OK) {
++        return Error::kInvalidRequest;
++    }
++    std::array<int16_t, kOpusFrameSamples> tail{};
++    auto* out = job.output;
++    for (size_t offset = 0; offset < job.capture.samples; offset += kOpusFrameSamples) {
++        if (IsCancelled(job.turn)) return Error::kCancelled;
++        const auto* pcm = job.capture.pcm.get() + offset;
++        const size_t count = std::min(kOpusFrameSamples, job.capture.samples - offset);
++        if (count < kOpusFrameSamples) {
++            std::copy_n(pcm, count, tail.data());
++            pcm = tail.data();
++        }
++        if (opus_encode(encoder.get(), pcm, kOpusFrameSamples, out + 2, kPacketBytes) != kPacketBytes) {
++            return Error::kInvalidRequest;
++        }
++        out[0] = static_cast<uint8_t>(kPacketBytes >> 8);
++        out[1] = static_cast<uint8_t>(kPacketBytes);
++        out += kFramedPacketBytes;
++    }
++    return IsCancelled(job.turn) ? Error::kCancelled : Error::kOk;
++}
++
++void EncodeWorker(void* arg) {
++    auto& job = *static_cast<EncodeJob*>(arg);
++    job.result = EncodeOpus(job);
++    xTaskNotifyGive(job.waiter);
++    // Only the internal-stack waiter frees this task, after it has parked.
++    for (;;) vTaskSuspend(nullptr);
++}
 +
 +void Request(Job& job) {
 +    const auto key = reinterpret_cast<void*>(static_cast<uintptr_t>(job.generation));
@@ -3988,31 +4002,29 @@ index 0000000..360ea12
 +        job.result = g_teacher_dr01::Error::kDeviceNotBound;
 +        return;
 +    }
-+    const size_t samples = job.capture.samples;
-+    const size_t pcm_bytes = samples * 2;
-+    std::unique_ptr<uint8_t[], HeapFree> wav(static_cast<uint8_t*>(
-+        heap_caps_malloc(kWavHeader + pcm_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-+    if (!wav) {
++    const size_t frames = (job.capture.samples + g_teacher_dr01::kOpusFrameSamples - 1) /
++                          g_teacher_dr01::kOpusFrameSamples;
++    const size_t opus_size = frames * kFramedPacketBytes;
++    std::unique_ptr<uint8_t[], HeapFree> opus(static_cast<uint8_t*>(heap_caps_malloc(opus_size, kPsrCaps)));
++    if (!opus) {
 +        job.result = g_teacher_dr01::Error::kOutOfMemory;
 +        return;
 +    }
-+    std::memcpy(wav.get(), "RIFF\0\0\0\0WAVEfmt ", 16);
-+    Put32(wav.get() + 4, 36 + pcm_bytes);
-+    Put32(wav.get() + 16, 16);
-+    Put16(wav.get() + 20, 1);      // PCM
-+    Put16(wav.get() + 22, 1);      // mono
-+    Put32(wav.get() + 24, 16000);
-+    Put32(wav.get() + 28, 32000);
-+    Put16(wav.get() + 32, 2);
-+    Put16(wav.get() + 34, 16);
-+    std::memcpy(wav.get() + 36, "data", 4);
-+    Put32(wav.get() + 40, pcm_bytes);
-+    for (size_t i = 0; i < samples; ++i) Put16(wav.get() + kWavHeader + i * 2, job.capture.pcm[i]);
++    // Only the codec needs the large PSRAM stack. TLS, pairing and SD writes
++    // stay on the original internal-stack worker.
++    EncodeJob encode{job.capture, opus.get(), key, xTaskGetCurrentTaskHandle()};
++    TaskHandle_t task = nullptr;
++    if (xTaskCreateWithCaps(EncodeWorker, "gteacher_opus", kOpusStackBytes, &encode, 3, &task, kPsrCaps) != pdPASS) {
++        job.result = g_teacher_dr01::Error::kOutOfMemory;
++        return;
++    }
++    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
++    while (eTaskGetState(task) != eSuspended) vTaskDelay(1);
++    vTaskDeleteWithCaps(task);
 +    job.capture = {};
-+    const g_teacher_dr01::Request request{
-+        device.hex, wav.get(), kWavHeader + pcm_bytes,
-+        IsCancelled, key, kModelAlias,
-+    };
++    job.result = encode.result;
++    if (job.result != g_teacher_dr01::Error::kOk) return;
++    const g_teacher_dr01::Request request{device.hex, opus.get(), opus_size, IsCancelled, key, kModelAlias};
 +    job.result = g_teacher_dr01::TranscribeAndReply(request, job.response);
 +    if (job.result == g_teacher_dr01::Error::kDeviceNotBound) GTeacherPairing::Invalidate();
 +}
