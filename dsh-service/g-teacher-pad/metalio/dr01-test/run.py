@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Build the actual DR01 source with host sanitizers and run offline fixtures."""
+
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def decode_request(path):
+    head, body = path.read_bytes().split(b"\r\n\r\n", 1)
+    first, *lines = head.decode("ascii").split("\r\n")
+    headers = {}
+    for line in lines:
+        key, value = line.split(": ", 1)
+        assert key.lower() not in headers, f"Repeated header: {key}"
+        headers[key.lower()] = value
+    assert first == "POST /model-request/v1/responses HTTP/1.1"
+    assert int(headers["content-length"]) == len(body)
+    assert headers["host"] == "pie.meetlife.com.cn"
+    assert headers["accept"] == "application/octet-stream"
+    assert headers["content-type"] == "application/json"
+    assert headers["authorization"] == "FlashDuck " + "0123456789abcdef" * 4
+    assert headers["connection"] == "close"
+    assert "content-encoding" not in headers and "transfer-encoding" not in headers
+    assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                        headers["idempotency-key"])
+    return json.loads(body)
+
+
+def check_audio(data, expected):
+    assert base64.b64decode(data, validate=True) == expected
+    assert data == base64.b64encode(expected).decode("ascii")
+
+
+def check_wire(out):
+    request = decode_request(out / "request")
+    audio = request.pop("audio")
+    instructions = request.pop("instructions")
+    assert "G 老师" in instructions and "不要调用任何工具" in instructions
+    assert request == {
+        "audio_model": "test_pad-17",
+        "audio_format": "opus",
+        "input": [],
+        "tools": [
+            {
+                "type": "function",
+                "name": "device_status",
+                "description": "读取设备当前模式和开机时间，无参数，无副作用。",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+            },
+        ],
+        "stream": False,
+        "store": False,
+        "max_output_tokens": 384,
+        "parallel_tool_calls": False,
+        "include": ["reasoning.encrypted_content"],
+    }
+    def packets(frames):
+        return b"".join(b"\x00\x5a" + bytes((i * 17 + frame) % 256 for i in range(90))
+                        for frame in range(frames))
+
+    check_audio(audio, packets(1))
+    for frames in (21, 22, 23, 134):
+        msg = decode_request(out / f"request-{frames}")
+        assert msg["audio_format"] == "opus"
+        check_audio(msg["audio"], packets(frames))
+    print("DR01 transport: exact Opus HTTP/JSON and Base64, eight-second upload and mocked failures passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("firmware", type=Path, help="Firmware root containing main/display/screen/home_screen")
+    args = parser.parse_args()
+    src = args.firmware.resolve() / "main/display/screen/home_screen"
+    if not all((src / name).is_file() for name in ("g_teacher_dr01.h", "g_teacher_dr01.cc")):
+        parser.error(f"DR01 client sources not found under {src}")
+
+    compiler = shlex.split(os.environ.get("CXX", "clang++"))
+    common = [*compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic", "-g",
+              "-fsanitize=address,undefined", "-I", str(src), str(src / "g_teacher_dr01.cc")]
+    cjson = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "libcjson"], text=True))
+    mbedcrypto = shlex.split(subprocess.check_output(["pkg-config", "--cflags", "--libs", "mbedcrypto"], text=True))
+    with tempfile.TemporaryDirectory(prefix="dr01-test-") as work:
+        out = Path(work)
+        for name, flags in (("frame_test", []), ("transport_test", ["-DESP_PLATFORM", "-I", str(HERE / "stubs")])):
+            exe = out / name
+            subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), *cjson, *(mbedcrypto if flags else []), "-o", str(exe)], check=True)
+            subprocess.run([str(exe), *([work] if name == "transport_test" else [])], check=True)
+        check_wire(out)
+
+
+if __name__ == "__main__":
+    main()
