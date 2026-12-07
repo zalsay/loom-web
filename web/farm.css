@@ -173,39 +173,50 @@ body.embedded .hint-pill {
   font-weight: 600;
 }
 
-.plot-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 6px;
+.landmark-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
-.plot-chip {
-  background: #edf1e6;
-  border: 1px solid #c8d5be;
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 11px;
-  color: #314b35;
-  cursor: pointer;
-  transition: all 0.15s;
+.btn-ctrl,
+.toggle-label,
+.close-btn {
+  min-height: 44px;
 }
 
-.plot-chip:hover {
-  background: #d9e5cf;
+.site-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #4c664e;
+}
+
+.scene-loading {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  width: max-content;
+  max-width: 90%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #f6f8eeef;
+  text-align: center;
 }
 
 .toggles {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
   margin-top: 8px;
 }
 
 .toggle-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   font-size: 12px;
   color: #334d37;
   cursor: pointer;
@@ -213,6 +224,16 @@ body.embedded .hint-pill {
 
 .toggle-label input {
   cursor: pointer;
+  accent-color: #395c3e;
+}
+.toggle-label select {
+  background: #f1f4ed;
+  color: #28442c;
+  border: 1px solid #d4decb;
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 3px 7px;
+  font: inherit;
 }
 
 /* 信息弹窗卡片 (右侧) */
@@ -235,12 +256,6 @@ body.embedded .hint-pill {
     transform 0.25s;
 }
 
-.info-card.hidden {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(10px);
-}
-
 .info-header {
   display: flex;
   justify-content: space-between;
@@ -257,13 +272,8 @@ body.embedded .hint-pill {
   color: #1a301d;
 }
 
-.info-subtitle {
-  font-size: 12px;
-  color: #557058;
-  margin-top: 2px;
-}
-
 .close-btn {
+  min-width: 44px;
   background: none;
   border: none;
   font-size: 18px;
@@ -277,57 +287,10 @@ body.embedded .hint-pill {
   color: #1a301d;
 }
 
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.stat-item {
-  background: #f2f6ee;
-  border-radius: 8px;
-  padding: 8px 6px;
-  text-align: center;
-}
-
-.stat-val {
+#card-description {
+  margin: 0;
+  line-height: 1.65;
   font-size: 14px;
-  font-weight: 700;
-  color: #27452b;
-}
-
-.stat-lbl {
-  font-size: 10px;
-  color: #6a826e;
-  margin-top: 2px;
-}
-
-.info-block {
-  margin-bottom: 10px;
-}
-
-.info-block-lbl {
-  font-size: 11px;
-  font-weight: 600;
-  color: #58745c;
-  margin-bottom: 3px;
-}
-
-.info-block-text {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: #2d4531;
-  background: #fafbfa;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border-left: 3px solid #638c67;
-}
-
-.question-highlight {
-  border-left-color: #f59e0b;
-  background: #fffbeb;
-  color: #92400e;
 }
 
 /* 底部操作提示 */
@@ -348,7 +311,7 @@ body.embedded .hint-pill {
 
 @media (max-width: 640px) {
   #canvas-container {
-    bottom: 44dvh;
+    bottom: 32dvh;
     height: auto;
   }
   .top-bar {

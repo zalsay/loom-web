@@ -3,156 +3,70 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#dbe3d2" />
+    <meta name="theme-color" content="#e8ede2" />
     <title>织界农场 — Loom OS</title>
     <link rel="icon" href="./favicon.svg" />
     <link rel="stylesheet" href="./farm.css" />
     <script type="importmap">
-      {
-        "imports": {
-          "three": "./vendor/three.module.js",
-          "three/addons/": "./vendor/addons/"
-        }
-      }
+      { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
     </script>
   </head>
   <body>
-    <div id="canvas-container" aria-label="织界农场 3D 交互场景"></div>
-
-    <!-- 顶部状态与导航 -->
+    <div id="canvas-container" aria-label="织界农场三维场景"></div>
+    <p class="scene-loading" id="scene-loading" role="status">正在打开织界农场…</p>
     <header class="top-bar">
       <div class="brand-badge">
-        <h1>织界 · 农场 AI-Lab</h1>
-        <span class="sub">专属 3m×3m 种植区与共用控制室</span>
+        <h1>织界 · 农场</h1>
+        <span class="sub">沿着土路，逛逛山脚下的新场地</span>
       </div>
-      <nav class="nav-links">
-        <a href="./world.html" class="nav-btn">织界 · AiLab ↗</a>
-        <a href="./" class="nav-btn">返回主页 ↗</a>
+      <nav class="nav-links" aria-label="织界导航">
+        <a href="./world.html" class="nav-btn">AiLab ↗</a>
+        <a href="./" class="nav-btn">返回首页 ↗</a>
       </nav>
     </header>
 
-    <!-- 左下角交互面板 HUD -->
     <aside class="hud-panel" aria-label="农场导览与视角">
-      <h2>
-        <span>农场导览</span>
-        <small
-          style="
-            font-size: 11px;
-            color: #4ade80;
-            background: #224227;
-            padding: 2px 6px;
-            border-radius: 4px;
-          "
-          >自由浏览</small
-        >
-      </h2>
-
-      <div class="section-label">视角导览</div>
-      <div class="view-buttons">
-        <button class="btn-ctrl active" data-view="overview">看全景</button>
-        <button class="btn-ctrl" data-view="control-room">走进控制室</button>
-        <button class="btn-ctrl" data-view="agent-screen">G 老师大屏</button>
-        <button class="btn-ctrl" data-view="plan">从上面看</button>
-      </div>
-
-      <div class="section-label">孩子们的种植区 · 3m × 3m</div>
-      <div class="plot-chips" id="plot-buttons">
-        <button class="plot-chip" data-plot="1">01 晨晨·番茄</button>
-        <button class="plot-chip" data-plot="2">02 浩浩·向日葵</button>
-        <button class="plot-chip" data-plot="3">03 悠悠·草莓架</button>
-        <button class="plot-chip" data-plot="4">04 乐乐·南瓜藤</button>
-        <button class="plot-chip" data-plot="5">05 糖糖·遮阳生菜</button>
-        <button class="plot-chip" data-plot="6">06 等你来种</button>
-      </div>
-
-      <div class="section-label">田间小车 · 乐高拼搭</div>
-      <div class="plot-chips" id="rover-buttons">
-        <button
-          class="plot-chip rover-btn"
-          data-rover="0"
-          style="border-color: #ef9a9a; background: #fff0f0; color: #b71c1c"
-        >
-          🚚 01号 果蔬运输车
+      <h2>逛逛农场</h2>
+      <div class="view-buttons" id="farm-views" aria-label="农场视角">
+        <button type="button" class="btn-ctrl active" data-view="overview" aria-pressed="true">
+          看全景
         </button>
-        <button
-          class="plot-chip rover-btn"
-          data-rover="1"
-          style="border-color: #90caf9; background: #f0f7ff; color: #0d47a1"
-        >
-          🚜 02号 巡检补给车
+        <button type="button" class="btn-ctrl" data-view="plan" aria-pressed="false">
+          从上面看
         </button>
       </div>
-
-      <div class="section-label">光线与灌溉</div>
+      <div class="section-label">想去哪里？</div>
+      <div class="landmark-buttons" id="farm-landmarks"></div>
       <div class="toggles">
         <label class="toggle-label">
-          <span>显示滴灌水流</span>
-          <input type="checkbox" id="toggle-drip" checked />
-        </label>
-        <label class="toggle-label">
           <span>光线</span>
-          <select
-            id="select-light"
-            style="
-              padding: 2px 6px;
-              border-radius: 4px;
-              border: 1px solid #c8d5be;
-              background: #fdfdfd;
-              font-size: 11px;
-            "
-          >
+          <select id="select-light">
             <option value="day">晴天</option>
             <option value="dusk">傍晚</option>
             <option value="night">夜晚</option>
           </select>
         </label>
         <label class="toggle-label">
-          <span>自动转一转</span>
-          <input type="checkbox" id="toggle-autorotate" />
+          <input type="checkbox" id="toggle-autorotate" /> 自动转一转
         </label>
       </div>
+      <p class="site-note">根据场地实拍重建，距离和尺寸为近似值。</p>
     </aside>
 
-    <!-- 右侧详情卡片 (点击地块或控制室内设备展开) -->
-    <section id="info-card" class="info-card hidden" aria-live="polite">
+    <section
+      id="info-card"
+      class="info-card"
+      aria-labelledby="card-title"
+      aria-live="polite"
+      hidden
+    >
       <div class="info-header">
-        <div>
-          <h3 id="card-title" class="info-title">地块详情</h3>
-          <div id="card-sub" class="info-subtitle">种植记录示例</div>
-        </div>
-        <button id="card-close" class="close-btn" title="关闭">×</button>
+        <h3 id="card-title" class="info-title"></h3>
+        <button id="card-close" class="close-btn" type="button" aria-label="关闭地标介绍">×</button>
       </div>
-
-      <div id="card-stats" class="stat-grid">
-        <div class="stat-item">
-          <div id="stat-1-val" class="stat-val">42%</div>
-          <div id="stat-1-lbl" class="stat-lbl">土壤湿度</div>
-        </div>
-        <div class="stat-item">
-          <div id="stat-2-val" class="stat-val">22.4℃</div>
-          <div id="stat-2-lbl" class="stat-lbl">地温</div>
-        </div>
-        <div class="stat-item">
-          <div id="stat-3-val" class="stat-val">7.2h</div>
-          <div id="stat-3-lbl" class="stat-lbl">累计日照</div>
-        </div>
-      </div>
-
-      <div class="info-block">
-        <div class="info-block-lbl">种植装置</div>
-        <div id="card-device" class="info-block-text">自制储水桶和滴灌水管</div>
-      </div>
-
-      <div class="info-block">
-        <div class="info-block-lbl">观察与尝试</div>
-        <div id="card-question" class="info-block-text question-highlight">
-          “周末没人来，水到底能不能滴整整两天？”
-        </div>
-      </div>
+      <p id="card-description"></p>
     </section>
-
-    <div class="hint-pill">拖动转一转 · 双指或滚轮缩放 · 点种植区和设备看详情</div>
-
+    <p class="hint-pill">拖动换个角度 · 滚动拉近 · 点击地标</p>
     <script type="module" src="./js/farm.js"></script>
   </body>
 </html>

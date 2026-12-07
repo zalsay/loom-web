@@ -10,6 +10,7 @@ export function farmSurface(kind, repeatX = 1, repeatY = 1) {
     gravel: [192, 183, 160],
     grass: [119, 139, 83],
     solar: [34, 54, 70],
+    field: [230, 226, 215],
   };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -26,6 +27,8 @@ export function farmSurface(kind, repeatX = 1, repeatY = 1) {
         value = noise * 36 + Math.sin(u * 5) * Math.sin(v * 7) * 6;
       } else if (kind === 'gravel') {
         value = noise * 28 + (hash % 17 === 0 ? -18 : 0);
+      } else if (kind === 'field') {
+        value = noise * 30 + Math.sin(u * 7 + Math.sin(v * 3)) * Math.sin(v * 9) * 8;
       } else if (kind === 'solar') {
         value = x % 32 < 2 || y % 64 < 2 ? 72 : x % 8 === 0 ? 15 : noise * 4;
       } else {
