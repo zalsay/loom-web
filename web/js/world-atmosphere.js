@@ -12,13 +12,18 @@ const CONDITION_VISUALS = {
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const numeric = (value) => typeof value === 'number' && Number.isFinite(value);
-const formatDate = (epoch) =>
-  new Intl.DateTimeFormat('en-CA', {
+const formatDate = (epoch) => {
+  // Build the date from parts so the result stays YYYY-MM-DD in every engine.
+  // Intl's en-CA pattern is not ISO everywhere: WebKit renders it as MM/DD/YYYY.
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date(epoch));
+  }).formatToParts(new Date(epoch));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
 
 function localMinutes(epoch) {
   const parts = new Intl.DateTimeFormat('en-GB', {
