@@ -7,29 +7,34 @@ const embedded = new URLSearchParams(location.search).has('embedded');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 document.body.classList.toggle('embedded', embedded);
 
+// Midday overcast-clearing light: the reference footage keeps a saturated blue sky,
+// blown-out sunlit fabric and shaded foliage that still holds detail. The old rig
+// pushed sunlit surfaces to 93% luminance while crushing shaded hills to 10%.
+// Garden-afternoon light: warm sun, clean blue sky and enough colour in the
+// foliage to read as a tended garden rather than a dusty brown field.
 const LIGHT = {
   day: {
-    sky: 0x83b8ed,
-    sun: 0xffedd0,
-    top: 0xddeaff,
-    direct: 2.65,
-    ambient: 1.3,
+    sky: 0x8ec6f2,
+    sun: 0xfff1c9,
+    top: 0xe9f4ff,
+    direct: 2.3,
+    ambient: 1.32,
     position: [-26, 32, 9],
   },
   dusk: {
-    sky: 0xd6a999,
-    sun: 0xffb16e,
-    top: 0xd2c3cf,
-    direct: 2.2,
-    ambient: 0.93,
+    sky: 0xe8a882,
+    sun: 0xffc27e,
+    top: 0xe6d5e0,
+    direct: 1.55,
+    ambient: 0.95,
     position: [-31, 12, 10],
   },
   night: {
-    sky: 0x121e33,
-    sun: 0xa1bbf2,
-    top: 0x91a8de,
-    direct: 0.49,
-    ambient: 0.64,
+    sky: 0x24365c,
+    sun: 0xbcd0ff,
+    top: 0xa8bdea,
+    direct: 0.38,
+    ambient: 0.72,
     position: [-24, 30, 12],
   },
 };
@@ -45,15 +50,16 @@ function init() {
   const rotate = $('#toggle-autorotate');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  // Neutral keeps the garden palette saturated; ACES washed every surface grey.
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
-  scene.fog = new THREE.FogExp2(0x83b8ed, 0.0048);
+  scene.fog = new THREE.FogExp2(0xbcdcf2, 0.0026);
   const camera = new THREE.PerspectiveCamera(43, 1, 0.15, 315);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -63,7 +69,7 @@ function init() {
   controls.maxPolarAngle = Math.PI / 2 - 0.045;
   controls.enabled = !embedded;
   controls.autoRotateSpeed = embedded ? 0.23 : 0.5;
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x9b815c, 1.3);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xc09a63, 1.32);
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);

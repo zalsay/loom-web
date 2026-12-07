@@ -64,6 +64,38 @@ function curvedSkin(rows, cols, point) {
   return geo;
 }
 
+// Welded green mesh, as on the entrance fence panels in the footage.
+function meshPanelTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#4e7d52';
+  ctx.lineWidth = 8;
+  for (let i = 0; i <= 8; i++) {
+    const p = (i * 256) / 8;
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(256, p);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#3d6743';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 242, 242);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(6, 4);
+  return texture;
+}
+
 function labelTexture(text, ink, art, paper) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -75,6 +107,14 @@ function labelTexture(text, ink, art, paper) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#b9ac943a';
   for (let i = 0; i < 150; i++) ctx.fillRect((i * 73) % 512, (i * 47) % canvas.height, 14, 2);
+  // Rough hand-painted border around the plank.
+  ctx.strokeStyle = '#9b856055';
+  ctx.lineWidth = 7;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let x = 12; x <= 500; x += 26) ctx.lineTo(x, 10 + ((x * 13) % 11));
+  for (let y = 10; y <= canvas.height - 10; y += 26) ctx.lineTo(500 - ((y * 17) % 11), y);
+  ctx.stroke();
   if (art) {
     ctx.fillStyle = '#c47565';
     ctx.beginPath();
@@ -89,11 +129,32 @@ function labelTexture(text, ink, art, paper) {
     ctx.arc(119, 105, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Paint splatters keep the board from looking printed.
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = i % 3 === 0 ? `${ink}55` : '#8b7a5c33';
+    const r = 1.5 + ((i * 7) % 5);
+    ctx.beginPath();
+    ctx.ellipse((i * 97) % 512, (i * 61) % canvas.height, r, r * 0.7, i, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Every letter is placed by hand: its own angle, baseline and slant.
   ctx.fillStyle = ink;
-  ctx.font = `bold ${art ? 44 : 56}px cursive`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillText(text, art ? 324 : 256, canvas.height * 0.53, art ? 330 : 478);
+  ctx.font = `bold ${art ? 44 : 56}px "Comic Sans MS", "Segoe Print", "Bradley Hand", cursive`;
+  const letters = [...text];
+  const span = art ? 330 : 478;
+  const step = span / Math.max(letters.length, 1);
+  const originX = art ? 324 : 256;
+  letters.forEach((letter, i) => {
+    const x = originX + (i - (letters.length - 1) / 2) * step;
+    const y = canvas.height * 0.53 + (((i * 37) % 9) - 4);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((((i * 53) % 11) - 5) * 0.016);
+    ctx.fillText(letter, 0, 0);
+    ctx.restore();
+  });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -125,7 +186,7 @@ function treeShape(g, c, { height = 4.4, flowers = false } = {}) {
         crowns.push({
           position: [tx, ty, tz],
           scale: [r * 1.2, r, r * 1.08],
-          color: ['#455d36', '#536340', '#3c5136', '#687547'][(i + j) % 4],
+          color: ['#557a3e', '#638a49', '#4c6a3c', '#7a9553'][(i + j) % 4],
         });
         for (let k = 0; k < 8; k++) {
           const angle = k * 2.399,
@@ -164,9 +225,9 @@ function canopy(
   for (const z of [-depth / 2, depth / 2])
     box(g, m.wood, 0, height - 0.055, z, width + 0.12, 0.085, 0.09);
   for (const s of [-1, 1]) {
-    const panel = curvedSkin(5, 13, (u, v) => [
+    const panel = curvedSkin(7, 17, (u, v) => [
       (u - 0.5) * (width + 0.34),
-      height + 0.47 * (1 - v) - 0.05 * Math.sin(u * Math.PI * 5) * v,
+      height + 0.62 * (1 - v) ** 1.7 - 0.09 * Math.sin(u * Math.PI * 5) * v,
       s * v * (depth / 2 + 0.21),
     ]);
     mesh(g, panel, fabric, [0, 0, 0]);
@@ -174,32 +235,54 @@ function canopy(
 }
 
 export const REFERENCE_MODEL_BUILDERS = {
-  entranceGate(g, { box, rod, m }, { open = 1.16 } = {}) {
+  entranceGate(g, { box, rod, m, geos }, { open = 1.16 } = {}) {
     const fixed = new THREE.Group();
     fixed.name = 'gate-frame';
     g.add(fixed);
-    for (const x of [-1.55, 1.55]) box(fixed, m.greenMetal, x, 1.34, 0, 0.085, 2.68, 0.085);
-    box(fixed, m.board, 0, 2.74, 0, 3.34, 0.23, 0.142);
-    rod(fixed, m.greenMetal, [-1.55, 2.63, 0], [-1.55, 2.08, 0.66], 0.024);
+    // Slender painted steel tubes, not squared timber posts.
+    for (const x of [-1.55, 1.55]) {
+      const post = rod(fixed, m.greenMetal, [x, 0, 0], [x, 2.74, 0], 0.055);
+      post.name = 'gate-post';
+    }
+    rod(fixed, m.greenMetal, [-1.55, 2.68, 0], [-1.55, 2.1, 0.7], 0.028);
+    // Heavy weathered lintel made from three bolted planks.
+    for (let i = 0; i < 3; i++)
+      box(fixed, m.timber, 0, 2.6 + i * 0.135, 0.01, 3.5, 0.125, 0.19, 0, (i - 1) * 0.014);
+    // Green mesh panels flank the entrance corridor on both sides.
+    for (const side of [-1, 1]) {
+      const panel = mesh(fixed, new THREE.PlaneGeometry(3.4, 2.06), m.meshPanel, [
+        side * 1.72,
+        1.1,
+        1.72,
+      ]);
+      panel.rotation.y = Math.PI / 2;
+      panel.castShadow = false;
+      rod(fixed, m.greenMetal, [side * 1.72, 0, 0], [side * 1.72, 2.16, 0], 0.05);
+      rod(fixed, m.greenMetal, [side * 1.72, 0, 3.44], [side * 1.72, 2.16, 3.44], 0.05);
+      rod(fixed, m.greenMetal, [side * 1.72, 2.16, 0], [side * 1.72, 2.16, 3.44], 0.045);
+    }
+    // Yellow banner hanging from the lintel.
+    const banner = mesh(fixed, new THREE.PlaneGeometry(0.44, 1.18), m.banner, [-1.16, 1.72, 0.1]);
+    banner.castShadow = false;
+    // Rounded boulders bedded against the gate posts.
+    for (const [x, z] of [
+      [-1.76, 0.14],
+      [1.78, -0.08],
+      [1.62, 0.46],
+    ]) {
+      const rock = mesh(fixed, geos.pebble, m.stone, [x, 0.3, z], [0.54, 0.42, 0.48]);
+      rock.rotation.set(0.18, 0.72, 0.12);
+    }
     const door = new THREE.Group();
     door.name = 'gate-leaf';
     door.position.set(-1.5, 0, 0);
     door.rotation.y = open;
     g.add(door);
-    for (const x of [0, 1.47]) box(door, m.greenMetal, x, 1.05, 0, 0.047, 2.1, 0.047);
-    for (const y of [0.075, 2.06]) box(door, m.greenMetal, 0.733, y, 0, 1.48, 0.043, 0.044);
-    const points = [];
-    for (let i = 0; i <= 22; i++) {
-      const x = (i * 1.44) / 22;
-      points.push(x, 0.08, 0, x, 2.04, 0);
-    }
-    for (let i = 0; i <= 30; i++) {
-      const y = 0.08 + (i * 1.96) / 30;
-      points.push(0, y, 0, 1.44, y, 0);
-    }
-    const grid = new THREE.BufferGeometry();
-    grid.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-    door.add(new THREE.LineSegments(grid, m.grid));
+    for (const x of [0, 1.47]) rod(door, m.greenMetal, [x, 0, 0], [x, 2.1, 0], 0.036);
+    for (const y of [0.075, 2.06]) rod(door, m.greenMetal, [0, y, 0], [1.47, y, 0], 0.032);
+    const leaf = mesh(door, new THREE.PlaneGeometry(1.42, 1.94), m.meshPanel, [0.735, 1.06, 0]);
+    leaf.name = 'gate-net';
+    leaf.castShadow = false;
   },
   boulder(g, { m, geos }, { shape = [0.48, 0.28, 0.36], dark = false } = {}) {
     mesh(g, geos.pebble, dark ? m.stoneDark : m.stone, [0, shape[1] * 0.65, 0], shape).rotation.set(
@@ -313,28 +396,31 @@ export const REFERENCE_MODEL_BUILDERS = {
     box(g, m.board, 2.46, 0.42, 0.23, 0.11, 0.82, 1.47);
     box(g, m.shed, 2.45, 2.14, 0, 0.11, 0.21, 2.68);
     for (const s of [-1, 1])
-      box(g, m.shed, s * 1.29, 2.47, 0, 2.84, 0.09, 3.14).rotation.z = -s * 0.225;
-    box(g, m.wood, 0, 2.78, 0, 0.12, 0.13, 2.98);
+      box(g, m.roofMetal, s * 1.29, 2.58, 0, 2.84, 0.09, 3.14).rotation.z = -s * 0.29;
+    box(g, m.wood, 0, 2.9, 0, 0.12, 0.13, 2.98);
     // Back and side walls close the cabin shell; the front opening retains real depth.
     const gable = new THREE.Shape();
     gable.moveTo(-2.47, 2.2);
     gable.lineTo(2.47, 2.2);
-    gable.lineTo(0, 2.76);
+    gable.lineTo(0, 3.0);
     gable.closePath();
     for (const z of [-1.29, 1.28]) mesh(g, new THREE.ShapeGeometry(gable), m.gable, [0, 0, z]);
-    for (const x of [-2.03, 0.32, 2.22])
-      mesh(
-        g,
-        curvedSkin(4, 12, (u, v) => [
-          x + (u - 0.5) * 0.43,
-          1.88 - v * (x < 1 ? 0.93 : 1.04),
-          1.37 + 0.055 * Math.cos(u * Math.PI * 9),
-        ]),
-        m.cloth,
-        [0, 0, 0],
-      );
+    // Only the left window carries a curtain; the others stay open on a dark interior.
+    mesh(
+      g,
+      curvedSkin(4, 12, (u, v) => [
+        -2.03 + (u - 0.5) * 0.34,
+        1.86 - v * 0.86,
+        1.37 + 0.05 * Math.cos(u * Math.PI * 9),
+      ]),
+      m.whiteFabric,
+      [0, 0, 0],
+    );
+    // Corrugated siding runs the full height of the front wall and the side wall.
     for (let i = 0; i < 24; i++)
       box(g, m.shed, -2.41 + i * 0.204, 0.391, 1.368, 0.154, 0.79, 0.033);
+    for (let i = 0; i < 24; i++) box(g, m.shed, -2.41 + i * 0.204, 2.08, 1.368, 0.154, 0.3, 0.03);
+    for (let i = 0; i < 13; i++) box(g, m.shed, -2.485, 1.12, -1.28 + i * 0.208, 0.03, 2.28, 0.152);
   },
   yellowFlowers(g, { m, geos, batch }, { width = 2.5, depth = 1.35, phase = 0 } = {}) {
     const leaves = [],
@@ -350,7 +436,7 @@ export const REFERENCE_MODEL_BUILDERS = {
         position: [x, h * 0.2, z],
         rotation: [-0.41, a, 0],
         scale: [0.23, 0.21, 0.21],
-        color: i % 2 ? '#718644' : '#83964d',
+        color: i % 2 ? '#82a94b' : '#96bd57',
       });
       stems.push({
         position: [x + 0.016, h / 2, z],
@@ -360,7 +446,7 @@ export const REFERENCE_MODEL_BUILDERS = {
       flowers.push({
         position: [x + 0.04, h, z],
         scale: [0.036, 0.021, 0.043],
-        color: ['#e9b72c', '#e6cb4d', '#d9af30'][i % 3],
+        color: ['#f5c832', '#ffe066', '#f0b62a'][i % 3],
       });
     }
     batch(g, '黄花茎叶', geos.leaf, m.leafInstance, leaves);
@@ -776,26 +862,36 @@ export function createReferenceModelSet({ woodMap = farmSurface('wood') } = {}) 
   const mat = (color, options) =>
     new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...options });
   const m = {
-    wood: mat(0x80684f, { map: woodMap }),
-    board: mat(0xcbaf87, { map: woodMap }),
+    wood: mat(0x8d7355, { map: woodMap }),
+    board: mat(0xd8bd92, { map: woodMap }),
     bare: mat(0x8e8067),
     bananaStem: mat(0xa29954),
-    grass: mat(0x75844a),
-    broad: mat(0x668638, { side: THREE.DoubleSide }),
-    stone: mat(0xb7a384),
-    stoneDark: mat(0x847667),
+    grass: mat(0x86a355),
+    broad: mat(0x74a044, { side: THREE.DoubleSide }),
+    stone: mat(0xc4ad8b),
+    stoneDark: mat(0x94856f),
     grid: new THREE.LineBasicMaterial({ color: 0x637755 }),
-    greenMetal: mat(0x568660),
+    greenMetal: mat(0x6fae74),
+    timber: mat(0xa08f76),
+    banner: mat(0xe0c13c, { side: THREE.DoubleSide }),
+    meshPanel: new THREE.MeshStandardMaterial({
+      map: meshPanelTexture(),
+      transparent: true,
+      alphaTest: 0.42,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+    }),
     darkMetal: mat(0x393c37),
     fadedMetal: mat(0x73716a),
     interior: mat(0x554d42),
-    shed: mat(0x95af88),
-    gable: mat(0x8b9f80, { side: THREE.DoubleSide }),
+    shed: mat(0x8aab7c),
+    roofMetal: mat(0x74806e),
+    gable: mat(0x7fa07a, { side: THREE.DoubleSide }),
     straw: mat(0xceb882),
-    cloth: mat(0xdfd5b8, { side: THREE.DoubleSide }),
+    cloth: mat(0xe6d9bd, { side: THREE.DoubleSide }),
     canvas: mat(0x43414b, { side: THREE.DoubleSide }),
     darkCloth: mat(0x5e5260, { side: THREE.DoubleSide }),
-    whiteFabric: mat(0xf1eee5, { side: THREE.DoubleSide }),
+    whiteFabric: mat(0xf2e9d6, { side: THREE.DoubleSide }),
     white: mat(0xdcdcd0),
     dullBlue: mat(0x527488),
     red: mat(0xaf3836),

@@ -34,7 +34,13 @@ test('each model can be constructed without the farm scene or a DOM', () => {
 test('gates and signposts keep their separate parts and new placements do not move previous models', () => {
   const { create } = createReferenceModelSet();
   const entrance = create('entranceGate');
-  assert.ok(entrance.getObjectByName('gate-leaf').children.some((part) => part.isLineSegments));
+  const gateLeaf = entrance.getObjectByName('gate-leaf');
+  assert.ok(gateLeaf.getObjectByName('gate-net'), 'the net stays a separate part of the leaf');
+  assert.equal(
+    entrance.getObjectByName('gate-frame').children.filter(({ name }) => name === 'gate-post')
+      .length,
+    2,
+  );
   assert.ok(create('petGate').getObjectByName('pet gate leaf').children.length > 0);
   assert.equal(
     create('signCluster').children.filter((part) => part.name === 'painted direction sign').length,

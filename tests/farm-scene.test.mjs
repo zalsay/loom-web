@@ -149,7 +149,7 @@ test('the entrance is centered and its adjoining timber fence stays connected', 
     const gateCenter = gate.getWorldPosition(new THREE.Vector3());
     assert.equal(gateCenter.x, 0);
     const frame = gate.getObjectByName('gate-frame');
-    const posts = frame.children.filter(({ scale }) => scale.y === 2.68);
+    const posts = frame.children.filter(({ name }) => name === 'gate-post');
     assert.equal(posts.length, 2);
     for (const [post, fence] of [
       [posts[0], leftFence],

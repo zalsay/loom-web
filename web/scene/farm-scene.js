@@ -29,7 +29,7 @@ export const FARM_CONFIG = {
       title: '架高木屋',
       at: [9, -6],
       look: [9, 2.35, -5.6],
-      camera: [5, 3.85, 3.5],
+      camera: [4, 4.6, 6.5],
       description: '木板小屋架在支柱上，侧面有木阶。树荫下的黄伞和白色桌椅是这里显眼的标记。',
     },
     {
@@ -53,7 +53,7 @@ export const FARM_CONFIG = {
       title: '淡绿坡顶屋',
       at: [-13, 11.7],
       look: [-13, 1.35, 11.7],
-      camera: [-6.25, 2.58, 12.9],
+      camera: [-3.2, 3.3, 15.2],
       description: '顺着入口土路往里走，左手的黄花后面是一间淡绿色坡顶小屋。开窗旁能看到浅色帘子。',
     },
     {
@@ -61,7 +61,7 @@ export const FARM_CONFIG = {
       title: '宠物围栏',
       at: [0, -12],
       look: [1.15, 1.02, -12.4],
-      camera: [6.3, 4.1, -3.75],
+      camera: [5.4, 5.2, 1.4],
       description: '木篱笆里有几座小棚。沿着手绘标牌找到竖木条矮门，门外是绿脚长凳和蕉叶。',
     },
     {
@@ -165,10 +165,17 @@ export function createFarmScene() {
     grass: mat(0xffffff, { side: THREE.DoubleSide }),
     grain: mat(0xffffff),
     rocks: mat(0xffffff),
-    yellow: mat(0xe6bd36, { side: THREE.DoubleSide }),
-    white: mat(0xdcded0),
+    yellow: mat(0xf7cb3e, { side: THREE.DoubleSide }),
+    white: mat(0xf4f1e3),
     shade: mat(0x343c36),
     soil: mat(0xceb795, { map: farmSurface('soil', 4, 3) }),
+    weathered: mat(0x9c8d76),
+    weatheredDark: mat(0x7e7060),
+    sack: mat(0xbb9256),
+    tarp: mat(0xeae7dc),
+    panelGreen: mat(0x82ab6d),
+    panelPale: mat(0xd6d2c6),
+    panelBlue: mat(0x5d7f92),
     leaves: mat(0xffffff, { vertexColors: true, side: THREE.DoubleSide }),
   };
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -193,21 +200,25 @@ export function createFarmScene() {
   };
   const item = (position, scale, color, rotation) => ({ position, scale, color, rotation });
 
-  const grass = new THREE.Color('#828053');
-  const green = new THREE.Color('#666f38');
-  const dry = new THREE.Color('#a19a6e');
-  const dirt = new THREE.Color('#9c7a54');
+  // The site is dry winter grass and worn soil, not a green lawn: the reference
+  // footage shows straw-coloured ground with bare earth across the working area.
+  const grass = new THREE.Color('#7ea851');
+  const green = new THREE.Color('#5f8f3c');
+  const dry = new THREE.Color('#b7c96d');
+  const dirt = new THREE.Color('#c58b58');
   const tintGround = (x, z) => {
     const patch = Math.sin(x * 0.29 + z * 0.21) * Math.cos(z * 0.35) * 0.5 + 0.5;
     const detail = Math.sin(x * 2.8 + z * 2.1) * Math.cos(z * 3.3) * 0.11;
+    const worn = Math.sin(x * 0.13 - z * 0.09) * Math.cos(z * 0.11 + x * 0.05) * 0.5 + 0.5;
     const nearRoute =
-      1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES) + detail * 4, 0.55, 1.65);
-    return grass
+      1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES) + detail * 4, 0.55, 1.9);
+    const bare = THREE.MathUtils.clamp(nearRoute * 0.95 + (worn - 0.6) * 1.45, 0, 1);
+    return dry
       .clone()
-      .lerp(green, patch * 0.55)
-      .lerp(dry, (1 - patch) * 0.68)
-      .lerp(dirt, nearRoute * 0.93)
-      .multiplyScalar(0.9 + patch * 0.16 + detail);
+      .lerp(grass, patch * 0.62)
+      .lerp(green, (1 - patch) * 0.32)
+      .lerp(dirt, bare)
+      .multiplyScalar(0.9 + patch * 0.18 + detail);
   };
   // A single deformed surface continuously blends the worn routes into the clearing.
   const ground = new THREE.Mesh(
@@ -224,7 +235,7 @@ export function createFarmScene() {
   const hills = [
     {
       center: -105,
-      color: '#3e6380',
+      color: '#a6c9d2',
       peaks: [
         [-51, 26, 31],
         [3, 21, 42],
@@ -234,7 +245,7 @@ export function createFarmScene() {
     },
     {
       center: -77,
-      color: '#405544',
+      color: '#7aa55f',
       peaks: [
         [-41, 24, 31],
         [14, 12, 37],
@@ -244,7 +255,7 @@ export function createFarmScene() {
     },
     {
       center: -52,
-      color: '#3d4f33',
+      color: '#6d9a4f',
       peaks: [
         [-37, 17, 25],
         [9, 11, 28],
@@ -288,7 +299,7 @@ export function createFarmScene() {
           item(
             [x, y + 0.21 * s, z],
             [s, s * between(0.57, 0.99), s],
-            base.clone().multiplyScalar(between(0.62, 1.22)),
+            base.clone().lerp(new THREE.Color('#4f7d3c'), 0.45).multiplyScalar(between(0.7, 1.14)),
             [0, rng() * 6, 0],
           ),
         );
@@ -319,8 +330,9 @@ export function createFarmScene() {
       ),
     );
   }
-  const bark = ['#514332', '#665340', '#736654', '#7d7362'];
-  const canopies = ['#384a31', '#455536', '#53603a', '#596b3d', '#68734a', '#39472e'];
+  const bark = ['#6a5741', '#7a6549', '#8a7457', '#948066'];
+  // Lush garden foliage: saturated greens with light and dark notes for depth.
+  const canopies = ['#4f7d3c', '#5c8d46', '#689a52', '#47723a', '#79a75c', '#5f8b44'];
   function tree(x, z, height, kind = 'broad') {
     const y = terrainY(x, z);
     const color = pick(bark);
@@ -452,33 +464,103 @@ export function createFarmScene() {
   const house = landmarks.get('treehouse');
   for (const x of [-1.35, 1.35])
     for (const z of [-1, 1]) {
-      farmRod(house, materials.wood, [x, -0.12, z], [x * 0.92, 2.08, z], 0.12);
-      farmRod(house, materials.wood, [x, 0.4, z], [x * 0.86, 1.96, -z], 0.048);
+      farmRod(house, materials.weathered, [x, -0.12, z], [x * 0.92, 2.08, z], 0.12);
+      farmRod(house, materials.weathered, [x, 0.4, z], [x * 0.86, 1.96, -z], 0.048);
     }
-  box(house, materials.wood, 0, 1.98, 0.19, 3.7, 0.24, 2.93);
+  // Heavy platform beams and cross bracing, as on the real stilt cabin.
+  for (const z of [-1, 1]) box(house, materials.weatheredDark, 0, 1.86, z * 0.98, 3.9, 0.2, 0.18);
+  for (const x of [-1.46, 1.46]) box(house, materials.weatheredDark, x, 1.86, 0, 0.18, 0.2, 3.1);
+  for (const x of [-1.35, 1.35]) {
+    farmRod(house, materials.weatheredDark, [x, 0.18, -1], [x * 0.92, 1.84, 1], 0.05);
+    farmRod(house, materials.weatheredDark, [x, 1.84, -1], [x * 0.92, 0.18, 1], 0.05);
+  }
+  // Sacks and a tarp-covered load stored under the cabin.
+  for (const [x, z, s] of [
+    [-0.55, 0.35, 0.46],
+    [-0.1, 0.62, 0.38],
+    [0.4, 0.4, 0.42],
+  ]) {
+    const sack = new THREE.Mesh(clumpGeo, materials.sack);
+    sack.position.set(x, 0.3 + s * 0.3, z);
+    sack.scale.set(s * 1.15, s * 0.82, s);
+    sack.rotation.set(0.1, x, -0.08);
+    sack.castShadow = sack.receiveShadow = true;
+    house.add(sack);
+  }
+  const load = new THREE.Mesh(clumpGeo, materials.tarp);
+  load.position.set(0.62, 0.46, -0.35);
+  load.scale.set(0.72, 0.5, 0.62);
+  load.rotation.set(0.06, -0.5, 0.05);
+  load.castShadow = load.receiveShadow = true;
+  house.add(load);
+  box(house, materials.weathered, 0, 1.98, 0.19, 3.7, 0.24, 2.93);
   for (let i = 0; i < 25; i++) {
     const x = -1.4 + i * 0.115;
-    box(house, i % 4 === 0 ? materials.wood : materials.board, x, 3.02, -1.04, 0.11, 1.97, 0.11);
+    box(
+      house,
+      i % 4 === 0 ? materials.weathered : materials.weatheredDark,
+      x,
+      3.02,
+      -1.04,
+      0.11,
+      1.97,
+      0.11,
+    );
     if (i < 11 || i > 16)
-      box(house, i % 4 === 0 ? materials.wood : materials.board, x, 3.02, 1.04, 0.11, 1.97, 0.11);
-    else box(house, materials.wood, x, 3.86, 1.04, 0.11, 0.26, 0.11);
+      box(
+        house,
+        i % 4 === 0 ? materials.weathered : materials.weatheredDark,
+        x,
+        3.02,
+        1.04,
+        0.11,
+        1.97,
+        0.11,
+      );
+    else box(house, materials.weathered, x, 3.86, 1.04, 0.11, 0.26, 0.11);
   }
   for (const x of [-1.46, 1.46])
     for (let i = 0; i < 17; i++) {
       const z = -1 + i * 0.125;
       if (i > 5 && i < 11 && x > 0) {
-        box(house, materials.board, x, 2.43, z, 0.11, 0.78, 0.12);
-        box(house, materials.wood, x, 3.79, z, 0.11, 0.38, 0.12);
-      } else box(house, materials.board, x, 3.02, z, 0.11, 1.97, 0.12);
+        box(house, materials.weatheredDark, x, 2.43, z, 0.11, 0.78, 0.12);
+        box(house, materials.weathered, x, 3.79, z, 0.11, 0.38, 0.12);
+      } else box(house, materials.weatheredDark, x, 3.02, z, 0.11, 1.97, 0.12);
     }
   box(house, materials.shade, 0, 2.7, -0.58, 2.78, 1.26, 0.035);
   for (const s of [-1, 1])
-    box(house, materials.wood, s * 0.92, 4.14, -0.04, 1.99, 0.11, 2.92).rotation.z = -s * 0.23;
+    box(house, materials.weathered, s * 0.92, 4.14, -0.04, 1.99, 0.11, 2.92).rotation.z = -s * 0.23;
   for (let i = 0; i < 10; i++)
-    box(house, materials.board, 1.04, 0.19 + i * 0.19, 3.78 - i * 0.255, 0.86, 0.08, 0.29);
+    box(house, materials.weatheredDark, 1.04, 0.19 + i * 0.19, 3.78 - i * 0.255, 0.86, 0.08, 0.29);
   for (const x of [0.57, 1.5]) {
-    farmRod(house, materials.wood, [x, 0.04, 3.87], [x, 1.9, 1.39], 0.065);
-    farmRod(house, materials.board, [x, 0.53, 3.73], [x, 2.48, 1.43], 0.031);
+    farmRod(house, materials.weathered, [x, 0.04, 3.87], [x, 1.9, 1.39], 0.065);
+    farmRod(house, materials.weatheredDark, [x, 0.53, 3.73], [x, 2.48, 1.43], 0.031);
+  }
+  // The green corrugated wall stands behind the cabin in the reference footage.
+  const backWallZ = -6.6;
+  for (let i = 0; i < 26; i++) {
+    const x = -4.4 + i * 0.4;
+    box(house, materials.panelGreen, x, 1.06, backWallZ, 0.36, 2.12, 0.08);
+  }
+  for (const x of [-4.5, -0.3, 3.9, 5.7])
+    box(house, materials.panelPale, x, 1.06, backWallZ, 0.17, 2.18, 0.13);
+  box(house, materials.panelPale, -2.4, 1.32, backWallZ + 0.07, 2.2, 0.11, 0.13);
+  box(house, materials.panelPale, -2.4, 0.6, backWallZ + 0.07, 2.2, 0.11, 0.13);
+  for (const x of [-3.5, -1.3])
+    box(house, materials.panelPale, x, 0.96, backWallZ + 0.07, 0.11, 0.84, 0.13);
+  box(house, materials.shade, -2.4, 0.96, backWallZ - 0.04, 2.04, 0.74, 0.06);
+  for (let i = 0; i < 18; i++) {
+    const x = -5.2 + i * 0.6;
+    box(
+      house,
+      i % 2 ? materials.panelPale : materials.panelBlue,
+      x,
+      0.9,
+      backWallZ - 2.6,
+      0.56,
+      1.8,
+      0.07,
+    );
   }
   function picnic(parent, x, z, s = 1) {
     box(parent, materials.white, x, 0.68 * s, z, 1.34 * s, 0.09 * s, 0.75 * s);
@@ -544,7 +626,7 @@ export function createFarmScene() {
         item(
           [Math.cos(a) * w * 0.51 * perimeter(a), 0.06, Math.sin(a) * l * 0.51 * perimeter(a)],
           [r * 1.23, r * 0.68, r],
-          pick(['#a39978', '#b2a486', '#84785e', '#8e836d']),
+          pick(['#b3a184', '#c2b191', '#97886a', '#a2937a']),
           [rng(), rng() * 6, rng()],
         ),
       );
@@ -564,7 +646,7 @@ export function createFarmScene() {
           );
         if (rng() > 0.67)
           blooms.push(
-            item([x, 0.29, z], [0.084, 0.073, 0.085], pick(['#e3dca9', '#eee9cc', '#e9d987']), [
+            item([x, 0.29, z], [0.084, 0.073, 0.085], pick(['#f5d84a', '#fff6d8', '#f2b93f']), [
               0,
               rng() * 6,
               0,
@@ -574,6 +656,50 @@ export function createFarmScene() {
     batch(bed, '菜叶', leafGeo, materials.leaves, vegetables);
     batch(bed, '菜畦花点', crownGeo, materials.leafy, blooms);
   }
+
+  // The garden is backed by a green corrugated perimeter wall with a white-framed
+  // stall opening, and by a blue-and-white panel fence further out.
+  const wallZ = -8.2;
+  for (let i = 0; i < 16; i++) {
+    const x = 1.6 + i * 0.4;
+    box(garden, materials.panelGreen, x, 1.02, wallZ, 0.36, 2.04, 0.08);
+  }
+  for (const x of [1.5, 4.1, 7.9])
+    box(garden, materials.panelPale, x, 1.02, wallZ, 0.17, 2.1, 0.13);
+  box(garden, materials.panelPale, 3.4, 1.28, wallZ + 0.07, 2.2, 0.11, 0.13);
+  box(garden, materials.panelPale, 3.4, 0.56, wallZ + 0.07, 2.2, 0.11, 0.13);
+  for (const x of [2.3, 4.5])
+    box(garden, materials.panelPale, x, 0.92, wallZ + 0.07, 0.11, 0.84, 0.13);
+  box(garden, materials.shade, 3.4, 0.92, wallZ - 0.04, 2.04, 0.74, 0.06);
+  for (let i = 0; i < 14; i++) {
+    const x = 1.0 + i * 0.6;
+    box(
+      garden,
+      i % 2 ? materials.panelPale : materials.panelBlue,
+      x,
+      0.86,
+      wallZ - 2.4,
+      0.56,
+      1.72,
+      0.07,
+    );
+  }
+  const pots = [],
+    potBlooms = [];
+  for (let i = 0; i < 24; i++) {
+    const x = -7.0 + i * 0.58,
+      z = 4.2;
+    pots.push(item([x, 0.12, z], [0.2, 0.24, 0.2], '#9a6b4c', [0, rng() * 6, 0]));
+    potBlooms.push(
+      item([x, 0.34, z], [0.22, 0.17, 0.22], ['#ff8fb0', '#fff4f6', '#f7d64a', '#c98fd0'][i % 4], [
+        0,
+        rng() * 6,
+        0,
+      ]),
+    );
+  }
+  batch(garden, '花盆', crownGeo, materials.rocks, pots);
+  batch(garden, '盆栽花', crownGeo, materials.leafy, potBlooms);
 
   const clearing = landmarks.get('meadow');
   const hit = new THREE.Mesh(
@@ -617,7 +743,7 @@ export function createFarmScene() {
       item(
         [x, terrainY(x, z) - 0.017, z],
         [s, s * between(0.74, 1.8), s],
-        pick(['#847c4e', '#696a3a', '#a59c68', '#727c43', '#999060', '#69714b']),
+        pick(['#6f9a45', '#89b356', '#5d8a3c', '#a3bd63', '#7fa54c', '#93b25a']),
         [0, rng() * 6, 0],
       ),
     );
@@ -634,6 +760,49 @@ export function createFarmScene() {
     ),
   );
   grassGeo.computeVertexNormals();
+  // Scattered flower patches turn the lawn into a tended garden.
+  const flowerPatch = [];
+  const flowerTones = [
+    '#f5c832',
+    '#fff4dc',
+    '#ff8fb0',
+    '#c98fd0',
+    '#ff9a4d',
+    '#f26d6d',
+    '#5f8f3c',
+    '#79a75c',
+  ];
+  for (const [cx, cz, radius, count] of [
+    [1.6, 9.4, 2.4, 22],
+    [-4.2, 13.2, 2.1, 16],
+    [-15.6, 3.2, 2.6, 20],
+    [4.6, -0.4, 1.8, 14],
+    [-2.6, -4.2, 1.6, 12],
+    [14.8, 3.6, 2.2, 18],
+    [-7.4, 18.2, 2.4, 18],
+    [17.2, -3.4, 2.0, 16],
+    [-17.4, -12.6, 2.2, 16],
+    [2.4, -20.4, 2.4, 18],
+    [-12.4, -17.6, 2.0, 14],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const angle = rng() * Math.PI * 2,
+        r = radius * Math.sqrt(rng());
+      const x = cx + Math.cos(angle) * r,
+        z = cz + Math.sin(angle) * r;
+      if (groundDistance(x, z, ROUTES) < 1.5) continue;
+      const s = between(0.09, 0.17);
+      flowerPatch.push(
+        item(
+          [x, terrainY(x, z) + s * 0.78, z],
+          [s, s * 0.82, s],
+          flowerTones[Math.floor(rng() * flowerTones.length)],
+          [0, rng() * 6, 0],
+        ),
+      );
+    }
+  }
+  batch(group, '草地花丛', crownGeo, materials.leafy, flowerPatch, false);
   batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);
   batch(group, '围栏木桩与枝干', poleGeo, materials.grain, trunks);
   batch(group, '近景阔叶树冠', clumpGeo, materials.leafy, crowns);
