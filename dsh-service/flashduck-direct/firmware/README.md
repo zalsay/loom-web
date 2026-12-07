@@ -30,6 +30,7 @@ sh install.sh "$UP"
    ```
 
    `device-key` 是网关使用的专属密钥，CSV/BIN 也包含明文密钥，均须按秘密保管。[IDF NVS 生成器](https://docs.espressif.com/projects/esp-idf/en/v6.0.1/esp32s3/api-reference/storage/nvs_partition_gen.html) 的输入类型为 `key:string`（64 位小写 hex）和 `min_deg/center_deg/max_deg:u8`，namespace 为 `duck_direct`，**分区名为 `duck_keys`**。本方案未实现 flash/NVS 加密；不得以此替代可信局域网与设备物理访问控制。
+
 4. 实机部署是单独的人工步骤：先断开舵机电源，保留可用的原厂镜像与设备完整备份，核对板型、16MB flash、启动槽、实际分区表和回滚方法；仅对匹配固定版本的布局部署。新分区表复用上游 `phy_init` 末尾与 `ota_0` 间的空白，在 `0x12000` 添加大小 `0x6000` 的 `duck_keys`，**保留原 NVS、OTA 和 SPIFFS 的地址**。通过 IDF 的离线/串口流程写专用工程的相应镜像和分区表，并用 IDF `parttool.py … write_partition --partition-name=duck_keys --input .../direct.bin` 将私密 BIN 写入已核对的命名分区；**不要把它写入默认 `nvs`**。本仓库不自动刷写或执行擦除。先验明专用镜像已启动、授权 GET 握手可用，再考虑舵机上电与现场验收。恢复原厂时同样断开舵机电源，恢复匹配的原厂镜像、启动槽和分区表；原厂启动可能自动六轴归位。
 5. 每次冷启/复位后，操作员须现场确认颈部实际处于校准中位，无人/障碍物接触机构，才按下并释放 BOOT 解锁。勿强掰带电舵机；不确定中位就不解锁。上电时一直按住不会解锁。按键自身不发 PWM。无有效密钥不启动 HTTP；校准缺失或非法时，只读状态仍可用但 `ready=false`。设备不带编码器，必须由人确认姿态；对准错误会使第一次输出产生突跳。命令后保留最后一帧 PWM 保持舵机，`command_finished` **不表示断电**。卡滞/抖动/断线应人工切断舵机电源，不要重复发送命令来「试试看」。
 

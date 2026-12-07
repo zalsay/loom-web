@@ -5,7 +5,7 @@
 ## 绑定与计费
 
 - Pad 连 Wi-Fi 后，进入「G 老师 → 菜单 → 家长设置」。打开只查询状态；点「获取绑定码」才请求四位码（保留前导零，有效期最多 180 秒）。家长登录网页，在「我的设备」中填写「赛博鸭绑定码」，再点「绑定赛博鸭」。Pad 沿用 CAM 的 FlashDuck 类型；不是小 π 绑定入口。退出、待机、升级时停止配对并清除画面上的码。
-- 首次取码时从设备随机源生成 32 字节身份密钥，保存到 `gteacher_cfg` / `gt_binding` / `identity_v1`，不写入成品镜像。公用配对端点是固定 HTTPS 的 `/pi-api/api/devices/flashduck/pairing/{start,status}`。不需要生成旧试用 token，不运行旧的 [provision_voice.py](<dsh-service/g-teacher-pad/metalio/provision_voice.py>)，不共享密钥和包含它的 Flash 备份。
+- 首次取码时从设备随机源生成 32 字节身份密钥，保存到 `gteacher_cfg` / `gt_binding` / `identity_v1`，不写入成品镜像。公用配对端点是固定 HTTPS 的 `/pi-api/api/devices/flashduck/pairing/{start,status}`。不需要生成旧试用 token，不运行旧的 [provision_voice.py](dsh-service/g-teacher-pad/metalio/provision_voice.py)，不共享密钥和包含它的 Flash 备份。
 - 桌面或 G 老师中长按实体 AI 键（BOOT/GPIO0，约 500 ms）录音，最多 8 秒，松手才提交。一次按键只发送一次 HTTPS DR01 请求（`POST /model-request/v1/responses`、`Authorization: FlashDuck <device_key>`、`audio_model=pad`）。Pad 不传账号、也不另发计费请求。服务器每次按当前绑定解析账号，沿用既有余额预检和 `working_model` 用量结算；一个已受理请求不因随后换绑而变更结算账号。配对查询不调用语音模型。语音不自动重试、没有用户 token 回退、不执行设备工具或续跑；本地绑定标记不是扣费授权。
 - 新 Pad 的 DR01 首步发送 `audio_format=opus`：16 kHz 单声道、60 ms 一包、12 kbit/s 固定码率。每包前缀为两字节大端长度，整段再做标准 Base64，仍使用原 JSON 请求。8 秒录音最多 134 包，音频负载 12,328 字节，Base64 后 16,440 字节（不含 JSON 其他字段）。设备不再生成上传用 WAV；服务端解码为原 ASR 所需的 WAV，旧 Pad 的 WAV 请求仍兼容。先更新 model-request，再更新 Pad 固件。
 - Pad 的 DR01 请求体上传时限为 30 秒，与服务端的请求体读取时限对齐；连接和等待回复的时限不变。
@@ -29,7 +29,7 @@
 
 ## 应用与构建
 
-[绑定版补丁](<dsh-service/g-teacher-pad/metalio/g-teacher-bound.patch>)从固定基线独立应用；不要叠加[旧实体 AI 键版](<dsh-service/g-teacher-pad/metalio/g-teacher-ptt.patch>)或[仅桌面入口版](<dsh-service/g-teacher-pad/metalio/g-teacher-entry.patch>)。仅在复现旧版时选择 `apply.py --variant ptt`。
+[绑定版补丁](dsh-service/g-teacher-pad/metalio/g-teacher-bound.patch)从固定基线独立应用；不要叠加[旧实体 AI 键版](dsh-service/g-teacher-pad/metalio/g-teacher-ptt.patch)或[仅桌面入口版](dsh-service/g-teacher-pad/metalio/g-teacher-entry.patch)。仅在复现旧版时选择 `apply.py --variant ptt`。
 
 ```sh
 FW="$HOME/metalio-eink4-g-teacher-bound"
@@ -55,7 +55,7 @@ git -C "$FW" diff --check
 python3 -B "$M/check_ptt_image.py" "$FW/build" "$FW/firmware/metalio-e-ink4-2.0.63.bin"
 ```
 
-分区表与旧实体 AI 键包相同；比原厂表新增 `gteacher_cfg`（`0xff4000` / `0xc000`），保留 `0x9000` 原厂 NVS。**已有绑定的同布局 Pad 后续应只更新应用，保持 `gteacher_cfg` 不被覆写或擦除。** 首次整机刷写前须备份整片 Flash；详见[绑定版说明](<dist/pad/metalio-eink4-g-teacher-bound-2.0.63/FLASH-README.md>)。
+分区表与旧实体 AI 键包相同；比原厂表新增 `gteacher_cfg`（`0xff4000` / `0xc000`），保留 `0x9000` 原厂 NVS。**已有绑定的同布局 Pad 后续应只更新应用，保持 `gteacher_cfg` 不被覆写或擦除。** 首次整机刷写前须备份整片 Flash；详见[绑定版说明](dist/pad/metalio-eink4-g-teacher-bound-2.0.63/FLASH-README.md)。
 
 ## 离线验证
 

@@ -3,3 +3,5 @@ dist/
 package-lock.json
 # Copied unchanged from loom-os/logo/panda-3d/src so it can be re-synced by file.
 web/scene/panda/
+# Bundles Three.js for offline use, so it is vendored code rather than hand-written source.
+docs/lab/wooden-crawler-wiring.html
