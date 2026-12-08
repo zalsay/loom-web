@@ -15,12 +15,21 @@ async function openFarm(page, url = '/farm.html') {
   await rendered(page);
 }
 
+// 导览面板默认收起，交互前先展开。
+async function expandGuide(page) {
+  const toggle = page.locator('#panel-toggle');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#farm-panel-body')).toBeVisible();
+}
+
 test('video landmarks and camera views are available without simulated records', async ({
   page,
 }, testInfo) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openFarm(page);
+  await expandGuide(page);
   await page.screenshot({ path: testInfo.outputPath('farm-overview.png') });
   for (const name of [
     '木门入口',
@@ -50,6 +59,7 @@ test('video landmarks and camera views are available without simulated records',
 
 test('returning to daylight restores the rendered scene after dusk and night', async ({ page }) => {
   await openFarm(page);
+  await expandGuide(page);
   const canvas = page.locator('#canvas-container canvas');
   async function pixels() {
     const png = (await canvas.screenshot()).toString('base64');
@@ -81,6 +91,7 @@ test('returning to daylight restores the rendered scene after dusk and night', a
 test('mobile guide and full-height embedded preview fit on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openFarm(page);
+  await expandGuide(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: '石边菜畦' }).click();
   await expect(page.locator('#card-title')).toHaveText('石边菜畦');
@@ -117,4 +128,24 @@ test('dragging orbits without selecting and clicking a visible landmark opens it
   await page.mouse.click(x, y);
   await expect(page.locator('#card-title')).toHaveText('架高木屋');
   await expect(page.locator('#info-card')).toBeVisible();
+});
+
+test('the guide panel starts collapsed and toggles open and closed', async ({ page }) => {
+  await openFarm(page);
+  const panel = page.locator('#farm-panel');
+  const toggle = page.locator('#panel-toggle');
+  const body = page.locator('#farm-panel-body');
+  await expect(panel).toHaveClass(/is-collapsed/);
+  await expect(body).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAccessibleName('展开农场导览');
+  await toggle.click();
+  await expect(panel).not.toHaveClass(/is-collapsed/);
+  await expect(body).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toHaveAccessibleName('收起农场导览');
+  await toggle.click();
+  await expect(panel).toHaveClass(/is-collapsed/);
+  await expect(body).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });

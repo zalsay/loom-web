@@ -48,6 +48,21 @@ function init() {
   const loading = $('#scene-loading');
   const card = $('#info-card');
   const rotate = $('#toggle-autorotate');
+  const panel = $('#farm-panel');
+  const panelToggle = $('#panel-toggle');
+  const panelBody = $('#farm-panel-body');
+  const panelToggleLabel = $('#panel-toggle-label');
+  function setPanelCollapsed(collapsed) {
+    panel.classList.toggle('is-collapsed', collapsed);
+    panelBody.hidden = collapsed;
+    panelToggle.setAttribute('aria-expanded', String(!collapsed));
+    panelToggleLabel.textContent = collapsed ? '展开农场导览' : '收起农场导览';
+  }
+  panelToggle.addEventListener('click', () => {
+    setPanelCollapsed(!panel.classList.contains('is-collapsed'));
+  });
+  // 导览面板默认收起，只留一枚展开按钮，把画面让给场景。
+  setPanelCollapsed(true);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   // Neutral keeps the garden palette saturated; ACES washed every surface grey.

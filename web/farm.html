@@ -25,32 +25,46 @@
       </nav>
     </header>
 
-    <aside class="hud-panel" aria-label="农场导览与视角">
-      <h2>逛逛农场</h2>
-      <div class="view-buttons" id="farm-views" aria-label="农场视角">
-        <button type="button" class="btn-ctrl active" data-view="overview" aria-pressed="true">
-          看全景
-        </button>
-        <button type="button" class="btn-ctrl" data-view="plan" aria-pressed="false">
-          从上面看
+    <aside class="hud-panel is-collapsed" id="farm-panel" aria-label="农场导览与视角">
+      <div class="hud-header">
+        <h2>逛逛农场</h2>
+        <button
+          type="button"
+          class="panel-toggle"
+          id="panel-toggle"
+          aria-expanded="false"
+          aria-controls="farm-panel-body"
+        >
+          <span class="panel-toggle-icon" aria-hidden="true">▸</span>
+          <span class="sr-only" id="panel-toggle-label">展开农场导览</span>
         </button>
       </div>
-      <div class="section-label">想去哪里？</div>
-      <div class="landmark-buttons" id="farm-landmarks"></div>
-      <div class="toggles">
-        <label class="toggle-label">
-          <span>光线</span>
-          <select id="select-light">
-            <option value="day">晴天</option>
-            <option value="dusk">傍晚</option>
-            <option value="night">夜晚</option>
-          </select>
-        </label>
-        <label class="toggle-label">
-          <input type="checkbox" id="toggle-autorotate" /> 自动转一转
-        </label>
+      <div class="hud-body" id="farm-panel-body" hidden>
+        <div class="view-buttons" id="farm-views" aria-label="农场视角">
+          <button type="button" class="btn-ctrl active" data-view="overview" aria-pressed="true">
+            看全景
+          </button>
+          <button type="button" class="btn-ctrl" data-view="plan" aria-pressed="false">
+            从上面看
+          </button>
+        </div>
+        <div class="section-label">想去哪里？</div>
+        <div class="landmark-buttons" id="farm-landmarks"></div>
+        <div class="toggles">
+          <label class="toggle-label">
+            <span>光线</span>
+            <select id="select-light">
+              <option value="day">晴天</option>
+              <option value="dusk">傍晚</option>
+              <option value="night">夜晚</option>
+            </select>
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="toggle-autorotate" /> 自动转一转
+          </label>
+        </div>
+        <p class="site-note">根据场地实拍重建，距离和尺寸为近似值。</p>
       </div>
-      <p class="site-note">根据场地实拍重建，距离和尺寸为近似值。</p>
     </aside>
 
     <section
