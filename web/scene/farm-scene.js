@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { farmSurface, farmLeafGeometry, farmInstances, farmRod } from './farm-surfaces.js';
 import { createReferenceModelSet } from './farm-reference-models.js';
+import {
+  batchFlowers,
+  createFlowerBeds,
+  createFlowerGarden,
+  createFlowerPlant,
+} from './farm-flowers.js';
 import { FARM_REFERENCE_AREAS } from './farm-reference-layout.js';
 
 // Positions are inferred from the walk-through in ai-studio/gardon.mp4, not survey coordinates.
@@ -39,6 +45,15 @@ export const FARM_CONFIG = {
       look: [9, 0.23, 8],
       camera: [7, 4.6, 15],
       description: '不规则的菜畦贴着土路，圆石沿边排开。篱笆旁能看到香蕉叶和成行的低矮作物。',
+    },
+    {
+      id: 'flowerGarden',
+      title: '花园',
+      at: [19.6, 8],
+      look: [21.2, 0.75, 8.6],
+      camera: [15.4, 2.35, 1.2],
+      description:
+        '木篱笆围起的一片花田：白花圆顶、洋红花毯和红橙花簇挤在一起，草丛里散着黄色小雏菊。',
     },
     {
       id: 'canopy',
@@ -177,6 +192,9 @@ export function createFarmScene() {
     panelPale: mat(0xd6d2c6),
     panelBlue: mat(0x5d7f92),
     leaves: mat(0xffffff, { vertexColors: true, side: THREE.DoubleSide }),
+    petals: mat(0xffffff, { roughness: 0.62 }),
+    cores: mat(0xffffff, { roughness: 0.95 }),
+    panelBright: mat(0x5da13f),
   };
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const stoneGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -392,7 +410,7 @@ export function createFarmScene() {
   tree(-15, 12, 8);
   tree(14, -5.5, 11, 'pine');
   tree(16, -10, 12, 'pine');
-  tree(17, 9, 7);
+  tree(29.6, 15.4, 7);
   tree(18, 15, 8);
   tree(-19, -10, 8.8);
   for (let i = 0; i < 93; i++) {
@@ -403,13 +421,13 @@ export function createFarmScene() {
     tree(x, z, height, i % 3 === 0 ? 'pine' : 'broad');
   }
   for (const side of [-1, 1])
-    for (let i = 0; i < 29; i++)
-      tree(
-        side * between(20, 34),
-        between(-22, 22),
-        between(3.5, 8.6),
-        i % 4 === 0 ? 'pine' : 'broad',
-      );
+    for (let i = 0; i < 29; i++) {
+      const x = side * between(20, 34),
+        z = between(-22, 22);
+      // The flower garden takes the clearing behind the east fence.
+      if (side > 0 && x < 28.6 && z > -0.6 && z < 15.6) continue;
+      tree(x, z, between(3.5, 8.6), i % 4 === 0 ? 'pine' : 'broad');
+    }
 
   const landmarks = new Map(
     FARM_CONFIG.landmarks.map((site) => {
@@ -458,6 +476,8 @@ export function createFarmScene() {
     [11, 1, 2.6, 0.5],
     [11.7, -1, 3.2, 0.8],
     [15, -12, 3.6, 2.1],
+    [17.2, 14.4, 2.4, 0.6],
+    [20.2, 14.6, 2.0, 1.2],
   ]) {
     place(group, 'banana', x, z, angle, { height });
   }
@@ -591,6 +611,8 @@ export function createFarmScene() {
   umbrella(house, 3.1, 2.55, 1.02);
 
   const garden = landmarks.get('garden');
+  const gardenOrigin = garden.position;
+  const gardenBeds = createFlowerBeds();
   for (const [bx, bz, w, l, angle] of [
     [0.15, 0, 4.2, 2.4, 0.1],
     [0.8, -3.06, 5, 1.9, 0.18],
@@ -617,8 +639,7 @@ export function createFarmScene() {
     soil.receiveShadow = true;
     bed.add(soil);
     const edging = [],
-      vegetables = [],
-      blooms = [];
+      vegetables = [];
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2,
         r = between(0.11, 0.23);
@@ -644,17 +665,28 @@ export function createFarmScene() {
               0,
             ]),
           );
-        if (rng() > 0.67)
-          blooms.push(
-            item([x, 0.29, z], [0.084, 0.073, 0.085], pick(['#f5d84a', '#fff6d8', '#f2b93f']), [
-              0,
-              rng() * 6,
-              0,
-            ]),
-          );
+        if (rng() > 0.67) {
+          const cos = Math.cos(angle),
+            sin = Math.sin(angle);
+          createFlowerPlant(gardenBeds, {
+            kind: 'daisy',
+            x: gardenOrigin.x + bx + x * cos + z * sin,
+            y: gardenOrigin.y + 0.32,
+            z: gardenOrigin.z + bz - x * sin + z * cos,
+            size: between(0.046, 0.062),
+            color: pick(['#f5d84a', '#fff6d8', '#f2b93f']),
+            coreColor: '#c98f22',
+            yaw: rng() * 6,
+            tilt: between(-0.2, 0.4),
+            stem: between(0.05, 0.1),
+            stemColor: '#4e7a3b',
+            leafCount: 2,
+            leafSize: between(0.05, 0.07),
+            rng,
+          });
+        }
       }
     batch(bed, '菜叶', leafGeo, materials.leaves, vegetables);
-    batch(bed, '菜畦花点', crownGeo, materials.leafy, blooms);
   }
 
   // The garden is backed by a green corrugated perimeter wall with a white-framed
@@ -684,22 +716,129 @@ export function createFarmScene() {
       0.07,
     );
   }
-  const pots = [],
-    potBlooms = [];
+  const pots = [];
+  const potBeds = createFlowerBeds();
+  const potTones = ['#ff8fb0', '#fff4f6', '#f7d64a', '#c98fd0'];
   for (let i = 0; i < 24; i++) {
     const x = -7.0 + i * 0.58,
       z = 4.2;
     pots.push(item([x, 0.12, z], [0.2, 0.24, 0.2], '#9a6b4c', [0, rng() * 6, 0]));
-    potBlooms.push(
-      item([x, 0.34, z], [0.22, 0.17, 0.22], ['#ff8fb0', '#fff4f6', '#f7d64a', '#c98fd0'][i % 4], [
-        0,
-        rng() * 6,
-        0,
-      ]),
-    );
+    for (let k = 0; k < 7; k++) {
+      const angle = rng() * 6.28,
+        r = between(0.02, 0.13);
+      createFlowerPlant(potBeds, {
+        kind: 'daisy',
+        x: gardenOrigin.x + x + Math.cos(angle) * r,
+        y: gardenOrigin.y + 0.33 + between(0.01, 0.08),
+        z: gardenOrigin.z + z + Math.sin(angle) * r,
+        size: between(0.05, 0.072),
+        color: pick(potTones),
+        coreColor: '#e3ae33',
+        yaw: rng() * 6.28,
+        tilt: between(-0.25, 0.4),
+        stem: between(0.04, 0.1),
+        stemColor: '#4e7a3b',
+        leafCount: 2,
+        leafSize: between(0.05, 0.08),
+        rng,
+      });
+    }
   }
   batch(garden, '花盆', crownGeo, materials.rocks, pots);
-  batch(garden, '盆栽花', crownGeo, materials.leafy, potBlooms);
+  batchFlowers(
+    garden,
+    potBeds,
+    materials,
+    [gardenOrigin.x, gardenOrigin.y, gardenOrigin.z],
+    '盆栽',
+  );
+
+  // The new footage walks along a rustic rail fence into a flower garden:
+  // white mounds, a magenta mat, scarlet and orange clusters and yellow daisies
+  // in the grass, closed by a bright green corrugated shed.
+  const flowerLandmark = landmarks.get('flowerGarden');
+  const flowerOrigin = flowerLandmark.position.toArray();
+  const flowerLocal = (x, z, height = 0) => [
+    x - flowerOrigin[0],
+    terrainY(x, z) - flowerOrigin[1] + height,
+    z - flowerOrigin[2],
+  ];
+  createFlowerGarden({
+    parent: flowerLandmark,
+    materials,
+    origin: flowerOrigin,
+    terrainY,
+    rng,
+    between,
+    pick,
+  });
+  fence(flowerLandmark, [
+    [16.4, 2.9],
+    [20.2, 2.1],
+    [24, 1.7],
+    [27.3, 1.6],
+  ]);
+  fence(flowerLandmark, [
+    [16.4, 2.9],
+    [16.8, 6.4],
+    [17.2, 9.8],
+    [17.6, 13.2],
+  ]);
+  const shedZ = 14.4;
+  for (let i = 0; i < 13; i++) {
+    const x = 21.3 + i * 0.4;
+    box(flowerLandmark, materials.panelBright, ...flowerLocal(x, shedZ, 1.1), 0.36, 2.2, 0.08);
+  }
+  for (const x of [21.1, 25.5])
+    box(
+      flowerLandmark,
+      materials.panelPale,
+      ...flowerLocal(x, shedZ + 0.07, 1.1),
+      0.17,
+      2.26,
+      0.13,
+    );
+  for (const y of [0.62, 1.35])
+    box(
+      flowerLandmark,
+      materials.panelPale,
+      ...flowerLocal(23.3, shedZ + 0.07, y),
+      2.2,
+      0.11,
+      0.13,
+    );
+  for (const x of [22.4, 24.2])
+    box(
+      flowerLandmark,
+      materials.panelPale,
+      ...flowerLocal(x, shedZ + 0.07, 0.95),
+      0.11,
+      0.84,
+      0.13,
+    );
+  box(flowerLandmark, materials.shade, ...flowerLocal(23.3, shedZ - 0.04, 0.95), 2.04, 0.74, 0.06);
+  box(flowerLandmark, materials.shade, ...flowerLocal(23.8, shedZ, 2.26), 5.5, 0.13, 0.62);
+  box(
+    flowerLandmark,
+    materials.panelBright,
+    ...flowerLocal(26.5, shedZ - 0.26, 1.1),
+    0.09,
+    2.2,
+    0.52,
+  );
+  // A teal pot stands in the magenta mat, as in the clip.
+  const tealPot = new THREE.Mesh(clumpGeo, materials.panelBlue);
+  tealPot.position.set(...flowerLocal(19.9, 9.3, 0.16));
+  tealPot.scale.set(0.25, 0.27, 0.25);
+  tealPot.castShadow = true;
+  flowerLandmark.add(tealPot);
+  // An invisible pad lets visitors open the garden card from anywhere in it.
+  const flowerHit = new THREE.Mesh(
+    new THREE.CircleGeometry(5.4, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  flowerHit.position.set(...flowerLocal(19.9, 8.2, 0.16));
+  flowerLandmark.add(flowerHit);
 
   const clearing = landmarks.get('meadow');
   const hit = new THREE.Mesh(
@@ -760,18 +899,10 @@ export function createFarmScene() {
     ),
   );
   grassGeo.computeVertexNormals();
-  // Scattered flower patches turn the lawn into a tended garden.
-  const flowerPatch = [];
-  const flowerTones = [
-    '#f5c832',
-    '#fff4dc',
-    '#ff8fb0',
-    '#c98fd0',
-    '#ff9a4d',
-    '#f26d6d',
-    '#5f8f3c',
-    '#79a75c',
-  ];
+  // Scattered flower patches turn the lawn into a tended garden. Every bloom
+  // carries its own petals, core and stem instead of a coloured blob.
+  const lawnBeds = createFlowerBeds();
+  const flowerTones = ['#f5c832', '#fff4dc', '#ff8fb0', '#c98fd0', '#ff9a4d', '#f26d6d'];
   for (const [cx, cz, radius, count] of [
     [1.6, 9.4, 2.4, 22],
     [-4.2, 13.2, 2.1, 16],
@@ -791,18 +922,27 @@ export function createFarmScene() {
       const x = cx + Math.cos(angle) * r,
         z = cz + Math.sin(angle) * r;
       if (groundDistance(x, z, ROUTES) < 1.5) continue;
-      const s = between(0.09, 0.17);
-      flowerPatch.push(
-        item(
-          [x, terrainY(x, z) + s * 0.78, z],
-          [s, s * 0.82, s],
-          flowerTones[Math.floor(rng() * flowerTones.length)],
-          [0, rng() * 6, 0],
-        ),
-      );
+      const stem = between(0.12, 0.24);
+      createFlowerPlant(lawnBeds, {
+        kind: 'daisy',
+        x,
+        y: terrainY(x, z) + stem,
+        z,
+        size: between(0.046, 0.072),
+        color: pick(flowerTones),
+        coreColor: '#e3ae33',
+        yaw: rng() * 6,
+        tilt: between(-0.2, 0.4),
+        stem,
+        stemColor: pick(['#5f8f3c', '#79a75c']),
+        leafCount: 2,
+        leafColor: pick(['#5f8f3c', '#79a75c']),
+        leafSize: between(0.055, 0.085),
+        rng,
+      });
     }
   }
-  batch(group, '草地花丛', crownGeo, materials.leafy, flowerPatch, false);
+  batchFlowers(group, lawnBeds, materials, [0, 0, 0], '草地');
   batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);
   batch(group, '围栏木桩与枝干', poleGeo, materials.grain, trunks);
   batch(group, '近景阔叶树冠', clumpGeo, materials.leafy, crowns);

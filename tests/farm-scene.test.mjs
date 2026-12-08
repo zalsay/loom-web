@@ -68,7 +68,17 @@ test('the reference site has selectable landmarks instead of fictional experimen
     farm.group.updateMatrixWorld(true);
     assert.deepEqual(
       farm.interactables.map((group) => group.userData.id),
-      ['entrance', 'meadow', 'treehouse', 'garden', 'canopy', 'shed', 'pets', 'outerLawn'],
+      [
+        'entrance',
+        'meadow',
+        'treehouse',
+        'garden',
+        'flowerGarden',
+        'canopy',
+        'shed',
+        'pets',
+        'outerLawn',
+      ],
     );
     assert.ok(farm.group.getObjectByName('山坡与林线').isGroup);
     assert.ok(farm.group.getObjectByName('主土路与步道').isMesh);
