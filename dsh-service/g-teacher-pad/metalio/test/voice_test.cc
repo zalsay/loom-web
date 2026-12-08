@@ -20,6 +20,7 @@
 #include <deque>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -63,6 +64,8 @@ struct Fake {
     int requests = 0, tasks_deleted = 0, opus_allocations = 0, save_calls = 0;
     Dr::Error result = Dr::Error::kOk;
     std::function<void()> during_request;
+    std::vector<GTeacherHistory::Turn> recent;
+    std::vector<std::pair<std::string, std::string>> sent_context;
     std::deque<std::function<void()>> app;
     std::deque<std::pair<TaskFunction_t, void*>> worker;
     std::vector<uint8_t> opus;
@@ -499,6 +502,10 @@ Result AudioService::PlayLocalPcm(const uint8_t* pcm, size_t bytes) {
     f.playing = true;
     return Result::Ok;
 }
+Result AudioService::PlayLocalPcm(LocalPcm, size_t) {
+    assert(false);  // Replay is outside the voice-request context fixture.
+    return Result::Invalid;
+}
 bool AudioService::IsLocalPlaying() { return f.playing; }
 void AudioService::CancelLocalPcm() {
     ++f.cancel_calls;
@@ -577,7 +584,7 @@ void* heap_caps_malloc(size_t bytes, unsigned caps) {
     ++f.opus_allocations;
     return std::malloc(bytes);
 }
-void heap_caps_free(void* p) { assert(p && f.opus_allocations == 1); --f.opus_allocations; std::free(p); }
+void heap_caps_free(void* p) { assert(p && f.opus_allocations > 0); --f.opus_allocations; std::free(p); }
 
 namespace g_teacher_dr01 {
 Response::~Response() { Reset(); }
@@ -592,6 +599,9 @@ Error TranscribeAndReply(const Request& request, Response& out) {
     assert(!std::strcmp(request.device_key, kKey) && !std::strcmp(request.audio_model, kAlias));
     assert(request.is_cancelled && !request.is_cancelled(request.cancel_context));
     ++f.requests;
+    for (size_t i = 0; i < request.context_count; ++i) {
+        f.sent_context.emplace_back(request.context[i].user, request.context[i].assistant);
+    }
     f.opus.assign(request.opus, request.opus + request.opus_size);
     if (f.during_request) {
         // Explicit scheduling point: no real threads, locks, timers or transport delays.
@@ -611,7 +621,32 @@ Error TranscribeAndReply(const Request& request, Response& out) {
 }
 }  // namespace g_teacher_dr01
 
-int main() {
+void CarriesContext() {
+    f.recent = {{"第一轮", "回复一"}, {"第二轮", "回复二"}, {"第三轮", "回复三"}};
+    f.sd_available = true;
+    Start();
+    f.samples = 1600;
+    Release();
+    Voice::Poll();
+    QueueFinish();
+    assert(f.requests == 1 && f.save_calls == 1);
+    assert(f.sent_context.size() == f.recent.size());
+    for (size_t i = 0; i < f.recent.size(); ++i) {
+        assert(f.sent_context[i].first == f.recent[i].transcript && f.sent_context[i].second == f.recent[i].reply);
+    }
+    RunApp();
+    Check(Status::Playing, kTranscript, kReplyText);
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--context-only") {
+        Reset();
+        CarriesContext();
+        Reset();
+        std::cout << "PASS: voice worker reads recent cache and passes earlier turns to DR01 before saving current turn\n";
+        return 0;
+    }
+    assert(argc == 1);
     const std::pair<const char*, void (*)()> cases[] = {
         {"press / release, Opus upload, playback completion", Normal},
         {"release before application task (with and without display poll)", ReleasedBeforeApp},
@@ -639,7 +674,16 @@ int main() {
     std::cout << "OK: " << std::size(cases) << " offline production voice controller cases\n";
 }
 
-bool GTeacherHistory::Append(const char* transcript, const char* reply) {
+size_t GTeacherHistory::ReadRecent(Turn* turns, size_t capacity) {
+    assert(f.context == Context::Worker && f.recent.size() <= capacity);
+    for (size_t i = 0; i < f.recent.size(); ++i) turns[i] = f.recent[i];
+    return f.recent.size();
+}
+
+bool GTeacherHistory::LoadAudio(PcmRef, void*) { return false; }
+
+bool GTeacherHistory::Append(const char* transcript, const char* reply, const uint8_t* pcm, size_t pcm_bytes) {
+    assert(pcm_bytes == kReply.size() && !std::memcmp(pcm, kReply.data(), pcm_bytes));
     assert(f.context == Context::Worker && !f.playing);
     assert(std::strcmp(transcript, kTranscript) == 0 && std::strcmp(reply, kReplyText) == 0);
     ++f.save_calls;

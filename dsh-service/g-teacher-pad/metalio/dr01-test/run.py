@@ -76,9 +76,33 @@ def check_wire(out):
     print("DR01 transport: exact Opus HTTP/JSON and Base64, eight-second upload and mocked failures passed")
 
 
+def check_context(out):
+    empty = decode_request(out / "request")
+    assert empty["input"] == []
+    request = decode_request(out / "request-context")
+    assert request.pop("input") == [
+        {"role": "user", "content": '第一轮"引号"'},
+        {"role": "assistant", "content": "回答一\n下一行"},
+        {"role": "user", "content": "第二轮\\反斜线"},
+        {"role": "assistant", "content": "回答二\t制表符"},
+        {"role": "user", "content": "第三轮"},
+        {"role": "assistant", "content": "回答三"},
+    ]
+    assert request == {key: value for key, value in empty.items() if key != "input"}
+    max_path = out / "request-context-max"
+    limit = decode_request(max_path)
+    assert limit["input"] == [
+        {"role": "user", "content": "\n" * 512},
+        {"role": "assistant", "content": "\\" * 2048},
+    ] * 3
+    assert len(max_path.read_bytes().split(b"\r\n\r\n", 1)[1]) - len(limit["audio"]) <= 24 * 1024
+    print("PASS: DR01 empty and three-turn requests, exact text escaping, role order and body limit")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path, help="Firmware root containing main/display/screen/home_screen")
+    parser.add_argument("--context-only", action="store_true", help="Run only request-context cases")
     args = parser.parse_args()
     src = args.firmware.resolve() / "main/display/screen/home_screen"
     if not all((src / name).is_file() for name in ("g_teacher_dr01.h", "g_teacher_dr01.cc")):
@@ -92,10 +116,15 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dr01-test-") as work:
         out = Path(work)
         for name, flags in (("frame_test", []), ("transport_test", ["-DESP_PLATFORM", "-I", str(HERE / "stubs")])):
+            if args.context_only and name != "transport_test":
+                continue
             exe = out / name
             subprocess.run([*common, *flags, str(HERE / f"{name}.cc"), *cjson, *(mbedcrypto if flags else []), "-o", str(exe)], check=True)
-            subprocess.run([str(exe), *([work] if name == "transport_test" else [])], check=True)
-        check_wire(out)
+            transport_args = [work, *(["--context-only"] if args.context_only else [])]
+            subprocess.run([str(exe), *(transport_args if name == "transport_test" else [])], check=True)
+        check_context(out)
+        if not args.context_only:
+            check_wire(out)
 
 
 if __name__ == "__main__":

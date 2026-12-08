@@ -74,7 +74,7 @@ std::vector<uint8_t> opus(unsigned frames, unsigned bytes = 90) {
     return v;
 }
 int main(int argc,char** argv) {
-    assert(argc==2);
+    assert(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--context-only"));
     auto sample = opus(1);
     constexpr char kKey[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     Request request{kKey, sample.data(), sample.size(), cancelled, nullptr, "test_pad-17"};
@@ -92,6 +92,27 @@ int main(int argc,char** argv) {
     assert(std::string(out.text(),out.text_size())=="测试" && out.text()[out.text_size()]==0);
     assert(std::string(out.reply()) == "这是回答。");
     std::ofstream(std::string(argv[1])+"/request",std::ios::binary).write(sent.data(),sent.size());
+    const ContextTurn context[] = {
+        {"第一轮\"引号\"", "回答一\n下一行"},
+        {"第二轮\\反斜线", "回答二\t制表符"},
+        {"第三轮", "回答三"},
+    };
+    request.context = context;
+    request.context_count = 3;
+    test(valid, Error::kOk);
+    std::ofstream(std::string(argv[1])+"/request-context",std::ios::binary).write(sent.data(),sent.size());
+    // All JSON-escapable characters at the maximum text sizes must fit.
+    const std::string user(512, '\n'), reply(kMaxReplyBytes, '\\');
+    const ContextTurn full[] = {{user, reply}, {user, reply}, {user, reply}};
+    request.context = full;
+    test(valid, Error::kOk);
+    std::ofstream(std::string(argv[1])+"/request-context-max",std::ios::binary).write(sent.data(),sent.size());
+    request.context_count = 4;
+    test(valid, Error::kInvalidRequest); assert(sent.empty() && connects == 0);
+    request.context = nullptr;
+    request.context_count = 0;
+    if (argc == 3) return 0;
+    test(valid, Error::kOk);
     const auto uuid_one = sent.substr(sent.find("Idempotency-Key:"),53);
     test(valid, Error::kOk);
     assert(sent.substr(sent.find("Idempotency-Key:"),53)!=uuid_one);

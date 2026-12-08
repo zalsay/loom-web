@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $2 != --with-page && $2 != --header-nav-only ) ]]; then
-    printf 'Usage: bash %s /path/to/patched/firmware [--with-page|--header-nav-only]\n' "$0" >&2
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $2 != --with-page && $2 != --header-nav-only && $2 != --context-only ) ]]; then
+    printf 'Usage: bash %s /path/to/patched/firmware [--with-page|--header-nav-only|--context-only]\n' "$0" >&2
     exit 2
 fi
 
@@ -42,6 +42,10 @@ cp -- "$home/g_teacher_voice.cc" "$work/g_teacher_voice.cc"
 "${CXX:-c++}" "${flags[@]}" -DESP_PLATFORM \
     -I "$test_dir/voice_stubs" -I "$home" -I "$screen" \
     "${opus_cflags[@]}" "$work/g_teacher_voice.cc" "$test_dir/voice_test.cc" "${opus_libs[@]}" -o "$work/voice_test"
+if [[ ${2:-} == --context-only ]]; then
+    "$work/voice_test" --context-only
+    exit 0
+fi
 "$work/voice_test"
 
 if [[ ${2:-} == --with-page ]]; then
