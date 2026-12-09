@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const html = await readFile(new URL('../web/farm.html', import.meta.url), 'utf8');
+const html = await readFile(new URL('../web/garden.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../web/farm.css', import.meta.url), 'utf8');
 const script = await readFile(new URL('../web/js/farm.js', import.meta.url), 'utf8');
 

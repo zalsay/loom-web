@@ -2,99 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#e8ede2" />
     <title>织界 · 漫花园</title>
-    <link rel="icon" href="./favicon.svg" />
-    <link rel="stylesheet" href="./farm.css" />
-    <script type="importmap">
-      { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href="./garden.html" />
+    <script>
+      location.replace('./garden.html' + location.search + location.hash);
     </script>
+    <meta http-equiv="refresh" content="0; url=./garden.html" />
   </head>
   <body>
-    <div id="canvas-container" aria-label="漫花园三维场景"></div>
-    <p class="scene-loading" id="scene-loading" role="status">正在打开漫花园…</p>
-    <header class="top-bar">
-      <div class="brand-badge">
-        <h1>织界 · 漫花园</h1>
-        <span class="sub">沿着土路，逛逛山脚下的新场地</span>
-      </div>
-      <nav class="nav-links" aria-label="织界导航">
-        <a href="./world.html" class="nav-btn">AiLab ↗</a>
-        <a href="./" class="nav-btn">返回首页 ↗</a>
-      </nav>
-    </header>
-
-    <aside class="hud-panel is-collapsed" id="farm-panel" aria-label="漫花园导览与视角">
-      <div class="hud-header">
-        <h2>逛逛漫花园</h2>
-        <button
-          type="button"
-          class="panel-toggle"
-          id="panel-toggle"
-          aria-expanded="false"
-          aria-controls="farm-panel-body"
-        >
-          <span class="panel-toggle-icon" aria-hidden="true">▸</span>
-          <span class="sr-only" id="panel-toggle-label">展开漫花园导览</span>
-        </button>
-      </div>
-      <div class="hud-body" id="farm-panel-body" hidden>
-        <div class="view-buttons" id="farm-views" aria-label="漫花园视角">
-          <button type="button" class="btn-ctrl active" data-view="overview" aria-pressed="true">
-            看全景
-          </button>
-          <button type="button" class="btn-ctrl" data-view="plan" aria-pressed="false">
-            从上面看
-          </button>
-          <button type="button" class="btn-ctrl walk-start" id="walk-start" aria-pressed="false">
-            从木门走进去
-          </button>
-        </div>
-        <div class="section-label">想去哪里？</div>
-        <div class="landmark-buttons" id="farm-landmarks"></div>
-        <div class="toggles">
-          <label class="toggle-label">
-            <span>光线</span>
-            <select id="select-light">
-              <option value="day">晴天</option>
-              <option value="dusk">傍晚</option>
-              <option value="night">夜晚</option>
-            </select>
-          </label>
-          <label class="toggle-label">
-            <input type="checkbox" id="toggle-autorotate" /> 自动转一转
-          </label>
-        </div>
-        <p class="site-note">根据场地实拍重建，距离和尺寸为近似值。</p>
-      </div>
-    </aside>
-
-    <section
-      id="info-card"
-      class="info-card"
-      aria-labelledby="card-title"
-      aria-live="polite"
-      hidden
-    >
-      <div class="info-header">
-        <h3 id="card-title" class="info-title"></h3>
-        <button id="card-close" class="close-btn" type="button" aria-label="关闭地标介绍">×</button>
-      </div>
-      <p id="card-description"></p>
-    </section>
-    <div class="walk-pad" id="walk-pad" role="application" aria-label="步行摇杆：上下前进后退，左右转身">
-      <div class="walk-knob" id="walk-knob">
-        <svg class="walk-duck" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
-          <rect x="4" y="12" width="48" height="28" rx="14" fill="#f1efe8" stroke="#cfd3cc" stroke-width="1" />
-          <rect x="11" y="16" width="34" height="20" rx="9" fill="#23262a" />
-          <circle cx="28" cy="26" r="6.5" fill="none" stroke="#f6c33a" stroke-width="4" />
-          <circle cx="39" cy="21" r="1.6" fill="#3fbf6a" />
-          <rect x="9" y="38" width="38" height="6" rx="3" fill="#f0722e" />
-        </svg>
-      </div>
-    </div>
-    <p class="hint-pill">拖动换个角度 · 滚动拉近 · 点击地标 · 方向键从木门步行</p>
-    <script type="module" src="./js/farm.js"></script>
+    <a href="./garden.html">漫花园已搬到新地址 ↗</a>
   </body>
 </html>

@@ -8,7 +8,7 @@ async function rendered(page) {
   );
 }
 
-async function openFarm(page, url = '/farm.html') {
+async function openFarm(page, url = '/garden.html') {
   await page.goto(url);
   await expect(page.locator('#canvas-container canvas')).toBeVisible();
   await expect(page.locator('#scene-loading')).toBeHidden();
@@ -196,7 +196,7 @@ test('mobile garden fills the screen and swaps the guide for a landmark card', a
   await expect(unfold).toHaveAttribute('aria-expanded', 'false');
   await expandGuide(page);
   await expect(card).toBeHidden();
-  await openFarm(page, '/farm.html?embedded=1');
+  await openFarm(page, '/garden.html?embedded=1');
   await expect(page.locator('.region-fold-button')).toHaveCount(0);
   await expect(page.locator('.hud-panel')).toBeHidden();
   await expect(page.locator('.top-bar')).toBeHidden();
@@ -236,7 +236,7 @@ test('the garden title and guide use the new public name', async ({ page }) => {
 });
 
 test('the bottom pills match the brand pill height without overlapping', async ({ page }) => {
-  await page.goto('/farm.html');
+  await page.goto('/garden.html');
   for (const width of [1440, 641, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const brand = await page.locator('.brand-badge').boundingBox();

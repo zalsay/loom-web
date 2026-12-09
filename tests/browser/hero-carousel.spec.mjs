@@ -79,15 +79,15 @@ test('a failed preload keeps the current scene and offers the matching page on m
   await openCarousel(page);
   await ready(page, 'world');
   await expect
-    .poll(() => page.frames().some((frame) => frame.url().includes('/farm.html')))
+    .poll(() => page.frames().some((frame) => frame.url().includes('/garden.html')))
     .toBe(true);
-  const farm = page.frames().find((frame) => frame.url().includes('/farm.html'));
+  const farm = page.frames().find((frame) => frame.url().includes('/garden.html'));
   await farm.evaluate(() => parent.postMessage({ type: 'loom-world-error' }, location.origin));
   await expect(page.locator('#farm-frame')).toHaveAttribute('data-ready', 'error');
   await page.clock.fastForward(20000);
   await expect(page.locator('[data-hero-slide="0"]')).toHaveAttribute('aria-selected', 'true');
   await page.locator('[data-hero-slide="1"]').click();
-  await expect(page.locator('#world-loading a')).toHaveAttribute('href', '/farm.html');
+  await expect(page.locator('#world-loading a')).toHaveAttribute('href', '/garden.html');
 });
 
 test('real 3D scenes become ready once and farm rendering pauses while inactive', async ({
@@ -111,7 +111,7 @@ test('real 3D scenes become ready once and farm rendering pauses while inactive'
   await expect(page.locator('#farm-frame')).toHaveAttribute('aria-hidden', 'false');
   await expect(page.locator('#hero-carousel-content')).toHaveAttribute('data-active', '1');
   await page.screenshot({ path: testInfo.outputPath('farm-carousel.png') });
-  const farm = page.frames().find((frame) => frame.url().includes('/farm.html'));
+  const farm = page.frames().find((frame) => frame.url().includes('/garden.html'));
   await farm.evaluate(() =>
     window.addEventListener('message', (event) => {
       if (event.data?.type === 'loom-world-visibility') window.sceneVisible = event.data.visible;
@@ -143,6 +143,6 @@ test('real 3D scenes become ready once and farm rendering pauses while inactive'
   await expect.poll(() => farm.evaluate(() => window.sceneVisible)).toBe(true);
   await expect.poll(() => farm.evaluate(() => window.farmDraws)).toBeGreaterThan(frozen);
   expect(loads.filter((url) => url.includes('/world.html'))).toHaveLength(1);
-  expect(loads.filter((url) => url.includes('/farm.html'))).toHaveLength(1);
+  expect(loads.filter((url) => url.includes('/garden.html'))).toHaveLength(1);
   expect(errors).toEqual([]);
 });
