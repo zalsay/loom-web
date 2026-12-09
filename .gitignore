@@ -7,3 +7,9 @@ dist/
 !.env.example
 playwright-report/
 test-results/
+
+# Local media, promo assets and backups (not part of the site)
+ai-studio/
+copis/
+dsh-service/**/*.bak
+dsh-service/**/*.bak.*
