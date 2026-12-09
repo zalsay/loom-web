@@ -182,7 +182,7 @@ test('faceted head stays beneath both eye patches across dense interior samples'
   }
 });
 
-test('sculpture has a broad head and muzzle, restrained black eyes, and no fur tuft', () => {
+test('sculpture has a broad head and muzzle, white eyes, and no fur tuft', () => {
   const panda = createFacetedPanda();
   try {
     panda.updateMatrixWorld(true);
@@ -200,7 +200,7 @@ test('sculpture has a broad head and muzzle, restrained black eyes, and no fur t
     );
     for (const side of ['left', 'right']) {
       const eye = panda.getObjectByName(`eye-${side}`);
-      assert.ok(eye.material.color.getHex() < 0x404040, 'no white cartoon sclera');
+      assert.equal(eye.material.color.getHex(), 0xffffff, 'eyes are white');
       const patch = panda.getObjectByName(`eye-patch-${side}`);
       assert.equal(patch.geometry.index, null, 'eye markings share real head panels');
       assert.equal(patch.material.flatShading, true);
