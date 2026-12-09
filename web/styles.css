@@ -1,10 +1,10 @@
 @charset "UTF-8";
 :root {
   --paper: #f3f4ee;
-  --ink: #24342d;
+  --ink: #2f4d33; /* 正文色，比主题色深一档 */
   --muted: #788078;
-  --green: #285d49;
-  --accent: #446f48;
+  --green: #446f48; /* 与主题色统一 */
+  --accent: #446f48; /* 首页 logo 底色的绿色 */
   --line: #dce0d5;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   --sans: Inter, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -43,7 +43,7 @@ button {
 }
 a:focus-visible,
 button:focus-visible {
-  outline: 3px solid #75976c;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 5px;
 }
 button:disabled {
@@ -265,11 +265,11 @@ button[hidden],
     transform 0.2s;
 }
 .primary {
-  background: var(--green);
+  background: var(--accent);
   color: #f4f6ee;
 }
 .primary:hover {
-  background: #1d4737;
+  background: #365a3a; /* 主题色加深，用于悬停 */
   transform: translateY(-2px);
 }
 .text-link {
@@ -1780,7 +1780,7 @@ button[hidden],
   display: none;
 }
 .developer-details > summary:focus-visible {
-  outline: 3px solid #75976c;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 5px;
 }
 .developer-details > summary > span {

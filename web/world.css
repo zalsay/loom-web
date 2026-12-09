@@ -24,7 +24,7 @@ button {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible {
-  outline: 3px solid #729260;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 3px;
 }
 #viewport {
@@ -182,9 +182,9 @@ body[data-renderer='compatibility'][data-world-condition='snow'] .world-atmosphe
   white-space: nowrap;
 }
 .views button.active {
-  background: #2c5e43;
+  background: var(--accent, #446f48);
   color: #edf3e6;
-  border-color: #2c5e43;
+  border-color: var(--accent, #446f48);
 }
 .world-options {
   display: flex;
