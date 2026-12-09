@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createFarmScene, FARM_CONFIG } from '../scene/farm-scene.js';
+import { createFoldBook } from '../scene/farm-fold.js';
+import { createPaperPost } from './paper-post.js';
 
 const $ = (selector) => document.querySelector(selector);
 const embedded = new URLSearchParams(location.search).has('embedded');
@@ -52,22 +54,29 @@ function init() {
   const panelToggle = $('#panel-toggle');
   const panelBody = $('#farm-panel-body');
   const panelToggleLabel = $('#panel-toggle-label');
+  const compact = matchMedia('(max-width: 640px)');
   function setPanelCollapsed(collapsed) {
+    const returnFocus = collapsed && panelBody.contains(document.activeElement);
     panel.classList.toggle('is-collapsed', collapsed);
     panelBody.hidden = collapsed;
     panelToggle.setAttribute('aria-expanded', String(!collapsed));
-    panelToggleLabel.textContent = collapsed ? '展开农场导览' : '收起农场导览';
+    panelToggleLabel.textContent = collapsed ? '展开漫花园导览' : '收起漫花园导览';
+    if (returnFocus) panelToggle.focus({ preventScroll: true });
   }
   panelToggle.addEventListener('click', () => {
-    setPanelCollapsed(!panel.classList.contains('is-collapsed'));
+    const collapsed = !panelBody.hidden;
+    if (!collapsed && compact.matches) card.hidden = true;
+    setPanelCollapsed(collapsed);
+  });
+  compact.addEventListener('change', ({ matches }) => {
+    if (matches && !card.hidden) setPanelCollapsed(true);
   });
   // 导览面板默认收起，只留一枚展开按钮，把画面让给场景。
   setPanelCollapsed(true);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
-  // Neutral keeps the garden palette saturated; ACES washed every surface grey.
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 0.95;
+  // The paper lens tone maps and grades the linear HDR frame itself.
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
@@ -102,14 +111,78 @@ function init() {
 
   const farm = createFarmScene();
   scene.add(farm.group);
+  // The page opens like a pop-up book: everything lies flat and swings up.
+  const fold = createFoldBook(farm.group);
+  const post = createPaperPost({ renderer, scene, camera });
+  const bufferSize = new THREE.Vector2();
   const raycaster = new THREE.Raycaster(),
     mouse = new THREE.Vector2();
   let pointerStart,
     transition,
     ready = false,
     visible = true,
+    selectedRegionId,
     opener,
     lastFrame;
+
+  const regionControls = [];
+  if (!embedded) {
+    const bounds = new THREE.Box3();
+    for (const region of farm.interactables) {
+      const { id, title, look } = region.userData;
+      bounds.setFromObject(region);
+      const anchor = new THREE.Vector3(...look);
+      anchor.y = Math.min(bounds.max.y + 0.45, look[1] + 2.1);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'region-fold-button';
+      button.hidden = true;
+      button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 19h14" />
+        <path class="region-fold-arrow" d="M12 4v11m-4-4 4 4 4-4" />
+      </svg>`;
+      let folded = false;
+      function label() {
+        button.title = `${folded ? '展开' : '折叠'}${title}`;
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-expanded', String(!folded));
+      }
+      label();
+      button.addEventListener('click', () => {
+        folded = !folded;
+        label();
+        fold.setRegionFolded(id, folded, reducedMotion.matches);
+        renderer.shadowMap.needsUpdate = true;
+      });
+      container.appendChild(button);
+      regionControls.push({ id, anchor, button });
+    }
+  }
+  const projected = new THREE.Vector3();
+  function positionRegionControls() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const size = compact.matches ? 44 : 34;
+    for (const { id, anchor, button } of regionControls) {
+      if (id !== selectedRegionId) {
+        button.hidden = true;
+        continue;
+      }
+      projected.copy(anchor).project(camera);
+      const x = Math.round(((projected.x + 1) * width) / 2);
+      const y = Math.round(((1 - projected.y) * height) / 2);
+      const left = x - size / 2;
+      const top = y - size - 4;
+      button.hidden =
+        projected.z < -1 ||
+        projected.z > 1 ||
+        left < 1 ||
+        left + size > width - 1 ||
+        top < 0 ||
+        y > height;
+      if (!button.hidden) button.style.transform = `translate(${left}px, ${top}px)`;
+    }
+  }
 
   function setLight(key) {
     const light = LIGHT[key];
@@ -163,12 +236,15 @@ function init() {
     camera.zoom = Math.min(1, camera.aspect / 1.02);
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    renderer.getDrawingBufferSize(bufferSize);
+    post.setSize(bufferSize.x, bufferSize.y);
   }
   window.addEventListener('resize', resize);
   resize();
 
   const buttons = [...document.querySelectorAll('[data-view]')];
   function pressed(button) {
+    selectedRegionId = button.dataset.landmark;
     buttons.forEach((other) => {
       other.classList.toggle('active', other === button);
       other.setAttribute('aria-pressed', String(other === button));
@@ -186,6 +262,7 @@ function init() {
     pressed(button);
     $('#card-title').textContent = landmark.title;
     $('#card-description').textContent = landmark.description;
+    if (compact.matches) setPanelCollapsed(true);
     card.hidden = false;
     moveTo(landmark);
   }
@@ -203,7 +280,8 @@ function init() {
   }
   function closeCard() {
     card.hidden = true;
-    opener?.focus({ preventScroll: true });
+    const focusTarget = panelBody.hidden && opener ? panelToggle : opener;
+    focusTarget?.focus({ preventScroll: true });
   }
   $('#card-close').addEventListener('click', closeCard);
   $('#select-light').addEventListener('change', (event) => setLight(event.target.value));
@@ -249,7 +327,8 @@ function init() {
   });
   function animate(time) {
     requestAnimationFrame(animate);
-    const dt = lastFrame === undefined ? 0 : Math.min((time - lastFrame) / 1000, 0.05);
+    const elapsed = lastFrame === undefined ? 0 : (time - lastFrame) / 1000;
+    const dt = Math.min(elapsed, 0.05);
     lastFrame = time;
     if ((!visible && ready) || document.hidden) return;
     if (transition) {
@@ -263,13 +342,17 @@ function init() {
       }
     }
     controls.update(dt);
-    renderer.render(scene, camera);
+    // the opening keeps its own clock so a slow first frame cannot skip it
+    if (fold.update(Math.min(elapsed, 0.1))) renderer.shadowMap.needsUpdate = true;
+    post.render();
+    if (regionControls.length) positionRegionControls();
     if (!ready) {
       ready = true;
       loading.hidden = true;
       notify('loom-world-ready');
     }
   }
+  if (!reducedMotion.matches) fold.start();
   requestAnimationFrame(animate);
 }
 

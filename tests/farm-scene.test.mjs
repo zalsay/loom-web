@@ -15,6 +15,7 @@ register(
 const THREE = await import('three');
 const { createFarmScene, FARM_CONFIG } = await import('../web/scene/farm-scene.js');
 const { FARM_REFERENCE_AREAS } = await import('../web/scene/farm-reference-layout.js');
+const { createFoldBook } = await import('../web/scene/farm-fold.js');
 
 function dispose(farm) {
   const resources = new Set(Object.values(farm.materials));
@@ -111,13 +112,133 @@ test('the walk from the entrance to the outer lawn places independent objects in
     const worldPosition = (id) => models.get(id)[0].getWorldPosition(new THREE.Vector3());
     assert.ok(worldPosition('entranceCabin').x < worldPosition('entranceGate').x);
     assert.ok(worldPosition('entranceCabin').z > worldPosition('shadeSail').z);
-    assert.ok(worldPosition('petGate').z > worldPosition('brickRing').z);
     for (const id of ['petGate', 'greenBench', 'petHut', 'paleHutch'])
       assert.equal(models.get(id)[0].parent, byId.pets);
     for (const id of ['whiteTent', 'brickRing', 'coveredObject'])
       assert.equal(models.get(id)[0].parent, byId.outerLawn);
     assert.equal(models.get('poleTripod').length, 1);
     assert.ok(models.get('ropeBeam').length >= 2);
+  } finally {
+    dispose(farm);
+  }
+});
+
+test('the path immediately behind the raised cabin has no wall across it', () => {
+  const farm = createFarmScene();
+  try {
+    farm.group.updateMatrixWorld(true);
+    const passage = new THREE.Box3(
+      new THREE.Vector3(4.4, 0.45, -12.85),
+      new THREE.Vector3(14.9, 2.3, -12.35),
+    );
+    const house = farm.interactables.find(({ userData }) => userData.id === 'treehouse');
+    const blockingMeshes = house.children.filter(
+      (node) => node.isMesh && new THREE.Box3().setFromObject(node).intersectsBox(passage),
+    );
+    assert.equal(blockingMeshes.length, 0, 'no panels, posts or window frame block the passage');
+  } finally {
+    dispose(farm);
+  }
+});
+
+test('the whole pet enclosure continues lengthwise beyond the triangular frame', () => {
+  const farm = createFarmScene();
+  try {
+    farm.group.updateMatrixWorld(true);
+    const pets = farm.interactables.find(({ userData }) => userData.id === 'pets');
+    const frame = farm.group.getObjectByName('trianglePanel').getWorldPosition(new THREE.Vector3());
+    const rails = pets.children.filter(({ userData }) => userData.referenceModel === 'railFence');
+    assert.equal(rails.length, 4);
+    const railBounds = new THREE.Box3();
+    for (const rail of rails) railBounds.expandByObject(rail);
+    assert.ok(railBounds.max.z < frame.z - 2, 'the full enclosure is beyond the frame');
+    assert.ok(frame.x > railBounds.min.x && frame.x < railBounds.max.x);
+    const { x: width, z: length } = railBounds.getSize(new THREE.Vector3());
+    assert.ok(length > width, 'the enclosure runs lengthwise');
+
+    for (const id of ['petHut', 'paleHutch', 'petGate', 'floweringTree', 'trayRack']) {
+      const model = pets.children.find(({ userData }) => userData.referenceModel === id);
+      assert.ok(model, `${id} moves with the enclosure`);
+      assert.ok(model.getWorldPosition(new THREE.Vector3()).z < frame.z);
+    }
+    const panels = farm.group.getObjectByName('蓝白围栏');
+    assert.equal(panels?.parent, pets);
+    assert.equal(panels.children.length, 18);
+    const panelBounds = new THREE.Box3().setFromObject(panels);
+    assert.ok(panelBounds.max.z < frame.z - 2, 'the blue-white panels move with the timber rails');
+    assert.ok(panelBounds.getSize(new THREE.Vector3()).z > width);
+  } finally {
+    dispose(farm);
+  }
+});
+
+test('a region folds on its hinges and reverses without moving its neighbors', () => {
+  const farm = createFarmScene();
+  try {
+    const book = createFoldBook(farm.group);
+    const [sail, secondSail] = farm.interactables
+      .find(({ userData }) => userData.id === 'canopy')
+      .children.filter(({ userData }) => userData.referenceModel === 'shadeSail');
+    const gate = farm.group.getObjectByName('petGate');
+    const route = farm.group.getObjectByName('主土路与步道');
+    const [sailBase, secondBase, gateBase, routeBase] = [sail, secondSail, gate, route].map(
+      (mesh) => mesh.matrix.clone(),
+    );
+    book.setRegionFolded('canopy', true);
+    assert.equal(book.update(0.2), true);
+    assert.ok(!sail.matrix.equals(sailBase));
+    assert.ok(!secondSail.matrix.equals(secondBase));
+    assert.ok(gate.matrix.equals(gateBase));
+    assert.ok(route.matrix.equals(routeBase));
+    const mid = sail.matrix.clone();
+    book.setRegionFolded('canopy', false);
+    assert.ok(sail.matrix.equals(mid), 'reversing starts from the current pose');
+    book.update(1);
+    assert.ok(sail.matrix.equals(sailBase));
+    assert.ok(secondSail.matrix.equals(secondBase));
+    assert.equal(book.update(1), false);
+
+    const uprightHeight = new THREE.Box3().setFromObject(sail).getSize(new THREE.Vector3()).y;
+    book.setRegionFolded('canopy', true, true);
+    const foldedHeight = new THREE.Box3().setFromObject(sail).getSize(new THREE.Vector3()).y;
+    assert.ok(foldedHeight < uprightHeight * 0.25, 'the folded roof lies flat against the page');
+  } finally {
+    dispose(farm);
+  }
+});
+
+test('the raised cabin roof comes down to the page with the rest of its region', () => {
+  const farm = createFarmScene();
+  try {
+    const house = farm.interactables.find(({ userData }) => userData.id === 'treehouse');
+    const book = createFoldBook(farm.group);
+    book.setRegionFolded('treehouse', true, true);
+    const folded = new THREE.Box3().setFromObject(house);
+    assert.ok(folded.max.y < house.position.y + 0.8);
+  } finally {
+    dispose(farm);
+  }
+});
+
+test('regional batches stay folded when the page-opening animation finishes', () => {
+  const farm = createFarmScene();
+  try {
+    const book = createFoldBook(farm.group);
+    const flowers = farm.group.getObjectByName('花田花瓣');
+    const lawn = farm.group.getObjectByName('草地花瓣');
+    const before = flowers.instanceMatrix.array.slice();
+    const lawnBefore = lawn.instanceMatrix.array.slice();
+    const house = farm.group.getObjectByName('entranceCabin');
+    const houseBase = house.matrix.clone();
+    book.start();
+    assert.ok(!house.matrix.equals(houseBase), 'the introductory fold still runs');
+    book.setRegionFolded('flowerGarden', true, true);
+    book.update(10);
+    assert.notDeepEqual(flowers.instanceMatrix.array, before);
+    assert.deepEqual(lawn.instanceMatrix.array, lawnBefore);
+    assert.ok(house.matrix.equals(houseBase));
+    book.setRegionFolded('flowerGarden', false, true);
+    assert.deepEqual(flowers.instanceMatrix.array, before);
   } finally {
     dispose(farm);
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { farmInstances, farmLeafGeometry, farmSurface } from './farm-surfaces.js';
+import { paperMaterial } from './paper.js';
 
 // Model coordinates are local: +Z faces the viewer and y=0 is the footing.
 // Timecodes point to the first half of gardon.mp4. Unidentified objects use descriptive names.
@@ -859,8 +860,10 @@ function smallShelter(g, { m, box }, pale) {
 }
 
 export function createReferenceModelSet({ woodMap = farmSurface('wood') } = {}) {
-  const mat = (color, options) =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...options });
+  const mat = (color, options = {}) => {
+    const { roughness, ...rest } = options;
+    return paperMaterial({ color, ...rest });
+  };
   const m = {
     wood: mat(0x8d7355, { map: woodMap }),
     board: mat(0xd8bd92, { map: woodMap }),
@@ -874,11 +877,10 @@ export function createReferenceModelSet({ woodMap = farmSurface('wood') } = {}) 
     greenMetal: mat(0x6fae74),
     timber: mat(0xa08f76),
     banner: mat(0xe0c13c, { side: THREE.DoubleSide }),
-    meshPanel: new THREE.MeshStandardMaterial({
+    meshPanel: paperMaterial({
       map: meshPanelTexture(),
       transparent: true,
       alphaTest: 0.42,
-      roughness: 0.9,
       side: THREE.DoubleSide,
     }),
     darkMetal: mat(0x393c37),
@@ -947,7 +949,7 @@ export function createReferenceModelSet({ woodMap = farmSurface('wood') } = {}) 
     if (!textures.has(key))
       textures.set(
         key,
-        new THREE.MeshStandardMaterial({
+        paperMaterial({
           color: typeof document === 'undefined' ? paper : 0xffffff,
           map: labelTexture(text, ink, art, paper),
         }),

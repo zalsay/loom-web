@@ -58,6 +58,89 @@ test('video landmarks and camera views are available without simulated records',
   expect(errors).toEqual([]);
 });
 
+test('only the selected region shows an outlined fold button', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await openFarm(page);
+  const visibleControls = page.locator('.region-fold-button:visible');
+  await expect(visibleControls).toHaveCount(0);
+  await expandGuide(page);
+  const canopy = page.getByRole('button', { name: '遮阳棚', exact: true });
+  await canopy.click();
+  const fold = page.getByRole('button', { name: '折叠遮阳棚', exact: true });
+  await expect(fold).toBeVisible();
+  await expect(visibleControls).toHaveCount(1);
+  await expect(fold).toHaveCSS('background-color', 'rgba(245, 246, 233, 0.65)');
+  await expect(fold).toHaveCSS('border-top-style', 'solid');
+  await fold.press('Enter');
+  const unfold = page.getByRole('button', { name: '展开遮阳棚', exact: true });
+  await expect(unfold).toBeFocused();
+  await expect(unfold).toHaveAttribute('aria-expanded', 'false');
+  await expect(unfold).toHaveCSS('background-color', 'rgba(245, 246, 233, 0.65)');
+  await expect(page.locator('#card-title')).toHaveText('遮阳棚');
+  await page.getByRole('button', { name: '宠物围栏', exact: true }).click();
+  await expect(page.getByRole('button', { name: '折叠宠物围栏', exact: true })).toBeVisible();
+  await expect(unfold).toBeHidden();
+  await expect(visibleControls).toHaveCount(1);
+  await canopy.click();
+  await unfold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: '从上面看' }).click();
+  await expect(visibleControls).toHaveCount(0);
+});
+
+test('the paper lens keeps fine detail sharp even at a distance', async ({ page }) => {
+  await page.route('**/paper-lens-test', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>',
+    }),
+  );
+  await page.goto('/paper-lens-test');
+  const contrasts = await page.evaluate(async () => {
+    const THREE = await import('three');
+    const { createPaperPost } = await import('/js/paper-post.js');
+    const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+    renderer.setSize(180, 120);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, 1.5, 0.1, 100);
+    const stripe = new THREE.PlaneGeometry(1, 1);
+    const dark = new THREE.MeshBasicMaterial({ color: '#22352a' });
+    const light = new THREE.MeshBasicMaterial({ color: '#e4e1b3' });
+    const rows = [
+      { distance: 4, y: -0.65 },
+      { distance: 40, y: 6.5 },
+    ];
+    for (const { distance, y } of rows) {
+      const width = distance * 0.017;
+      for (let i = 0; i < 52; i++) {
+        const mesh = new THREE.Mesh(stripe, i % 2 ? light : dark);
+        mesh.position.set((i - 25.5) * width, y, -distance);
+        mesh.scale.set(width, distance * 0.19, 1);
+        scene.add(mesh);
+      }
+    }
+    const post = createPaperPost({ renderer, scene, camera });
+    post.setSize(180, 120);
+    post.render();
+    const canvas = document.createElement('canvas');
+    canvas.width = 180;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(renderer.domElement, 0, 0);
+    const contrasts = rows.map(({ distance, y }) => {
+      const { y: screenY } = new THREE.Vector3(0, y, -distance).project(camera);
+      const row = ctx.getImageData(60, Math.floor((1 - screenY) * 60), 60, 1).data;
+      let contrast = 0;
+      for (let x = 4; x < row.length; x += 4) contrast += Math.abs(row[x] - row[x - 4]);
+      return contrast / 59;
+    });
+    renderer.dispose();
+    return contrasts;
+  });
+  expect(contrasts[0]).toBeGreaterThan(60);
+  expect(contrasts[1]).toBeGreaterThan(60);
+});
+
 test('returning to daylight restores the rendered scene after dusk and night', async ({ page }) => {
   await openFarm(page);
   await expandGuide(page);
@@ -89,21 +172,35 @@ test('returning to daylight restores the rendered scene after dusk and night', a
   expect(difference(await pixels())).toBeLessThan(0.15);
 });
 
-test('mobile guide and full-height embedded preview fit on a narrow screen', async ({ page }) => {
+test('mobile garden fills the screen and swaps the guide for a landmark card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openFarm(page);
+  const canvas = page.locator('#canvas-container canvas');
+  const toggle = page.locator('#panel-toggle');
+  const card = page.locator('#info-card');
+  expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   await expandGuide(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole('button', { name: '石边菜畦' }).click();
+  await page.getByRole('button', { name: '石边菜畦', exact: true }).click();
   await expect(page.locator('#card-title')).toHaveText('石边菜畦');
-  await page.getByRole('button', { name: '关闭地标介绍' }).click();
-  await expect(page.locator('#info-card')).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const cardBox = await card.boundingBox();
+  const guideBox = await page.locator('#farm-panel').boundingBox();
+  expect(cardBox.y + cardBox.height).toBeLessThan(guideBox.y);
+  expect(guideBox.height).toBeGreaterThanOrEqual(44);
+  const fold = page.getByRole('button', { name: '折叠石边菜畦' });
+  await expect(fold).toBeVisible();
+  expect((await fold.boundingBox()).width).toBeGreaterThanOrEqual(44);
+  await fold.click();
+  const unfold = page.getByRole('button', { name: '展开石边菜畦' });
+  await expect(unfold).toHaveAttribute('aria-expanded', 'false');
+  await expandGuide(page);
+  await expect(card).toBeHidden();
   await openFarm(page, '/farm.html?embedded=1');
+  await expect(page.locator('.region-fold-button')).toHaveCount(0);
   await expect(page.locator('.hud-panel')).toBeHidden();
   await expect(page.locator('.top-bar')).toBeHidden();
-  const bounds = await page.locator('#canvas-container canvas').boundingBox();
-  expect(bounds.width).toBe(390);
-  expect(bounds.height).toBe(844);
+  expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
 });
 
 test('dragging orbits without selecting and clicking a visible landmark opens its card', async ({
@@ -131,6 +228,35 @@ test('dragging orbits without selecting and clicking a visible landmark opens it
   await expect(page.locator('#info-card')).toBeVisible();
 });
 
+test('the garden title and guide use the new public name', async ({ page }) => {
+  await openFarm(page);
+  await expect(page).toHaveTitle('织界 · 漫花园');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('织界 · 漫花园');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('逛逛漫花园');
+});
+
+test('the bottom pills match the brand pill height without overlapping', async ({ page }) => {
+  await page.goto('/farm.html');
+  for (const width of [1440, 641, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const brand = await page.locator('.brand-badge').boundingBox();
+    const guide = await page.locator('#farm-panel').boundingBox();
+    const hint = await page.locator('.hint-pill').boundingBox();
+    expect(guide.height).toBeCloseTo(brand.height, 0);
+    if (width > 640) {
+      expect(hint.height).toBeCloseTo(brand.height, 0);
+      expect(guide.y).toBeCloseTo(hint.y, 0);
+      expect(guide.x + guide.width).toBeLessThan(hint.x);
+    } else {
+      expect(hint).toBeNull();
+    }
+  }
+  await expect(page.locator('#farm-panel-body')).toBeHidden();
+  const title = await page.getByRole('heading', { level: 2 }).boundingBox();
+  await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2);
+  await expect(page.locator('#farm-panel-body')).toBeVisible();
+});
+
 test('the guide panel starts collapsed and toggles open and closed', async ({ page }) => {
   await openFarm(page);
   const panel = page.locator('#farm-panel');
@@ -139,12 +265,12 @@ test('the guide panel starts collapsed and toggles open and closed', async ({ pa
   await expect(panel).toHaveClass(/is-collapsed/);
   await expect(body).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(toggle).toHaveAccessibleName('展开农场导览');
+  await expect(toggle).toHaveAccessibleName('展开漫花园导览');
   await toggle.click();
   await expect(panel).not.toHaveClass(/is-collapsed/);
   await expect(body).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle).toHaveAccessibleName('收起农场导览');
+  await expect(toggle).toHaveAccessibleName('收起漫花园导览');
   await toggle.click();
   await expect(panel).toHaveClass(/is-collapsed/);
   await expect(body).toBeHidden();

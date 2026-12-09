@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { farmSurface, farmLeafGeometry, farmInstances, farmRod } from './farm-surfaces.js';
+import { paperMaterial } from './paper.js';
 import { createReferenceModelSet } from './farm-reference-models.js';
 import {
   batchFlowers,
@@ -7,12 +8,12 @@ import {
   createFlowerGarden,
   createFlowerPlant,
 } from './farm-flowers.js';
-import { FARM_REFERENCE_AREAS } from './farm-reference-layout.js';
+import { FARM_REFERENCE_AREAS, PET_YARD_AT, PET_YARD_GATE } from './farm-reference-layout.js';
 
 // Positions are inferred from the walk-through in ai-studio/gardon.mp4, not survey coordinates.
 export const FARM_CONFIG = {
   overview: { camera: [0, 13.8, 41], look: [0, 4.6, -5] },
-  plan: { camera: [0, 48, 5], look: [0, 0, 1] },
+  plan: { camera: [-2.5, 73, -2], look: [-2.5, 0, -6] },
   landmarks: [
     {
       id: 'entrance',
@@ -59,9 +60,10 @@ export const FARM_CONFIG = {
       id: 'canopy',
       title: '遮阳棚',
       at: [-12, -7],
-      look: [-12, 1.5, -5.5],
-      camera: [-7.6, 3.35, 1.65],
-      description: '多张浅色棚布由木杆撑起，下面摆着长桌和斜背椅，草地边还有交叉脚的长台架。',
+      look: [-13.2, 1.2, -6.5],
+      camera: [-3.5, 8.5, 3.5],
+      description:
+        '两张浅色棚布沿土路前后排开，下面摆着长桌和斜背椅。越过三角木架，就能看到蓝白围栏围起的宠物区。',
     },
     {
       id: 'shed',
@@ -74,10 +76,10 @@ export const FARM_CONFIG = {
     {
       id: 'pets',
       title: '宠物围栏',
-      at: [0, -12],
-      look: [1.15, 1.02, -12.4],
-      camera: [5.4, 5.2, 1.4],
-      description: '木篱笆里有几座小棚。沿着手绘标牌找到竖木条矮门，门外是绿脚长凳和蕉叶。',
+      at: PET_YARD_AT,
+      look: [PET_YARD_AT[0] - 1.2, 1, PET_YARD_AT[1] - 1],
+      camera: [PET_YARD_AT[0] + 11, 9.5, PET_YARD_AT[1] + 9],
+      description: '三角木架后方，蓝白围栏和木篱笆围着几座小棚。靠土路一侧有矮门、手绘标牌和长凳。',
     },
     {
       id: 'outerLawn',
@@ -101,6 +103,7 @@ const ROUTES = [
     [-9, -12],
     [-15, -17],
   ],
+  [[-13.8, -16], [-10.4, -18.9], [-10.3, -24.8], PET_YARD_GATE],
   [
     [-8, 9],
     [-4, 11],
@@ -122,10 +125,9 @@ const ROUTES = [
     [5.88, -29],
   ],
 ];
-const terrainY = (x, z) =>
-  0.16 * Math.sin(x * 0.18) * Math.cos(z * 0.16) +
-  0.1 * Math.sin(z * 0.21) +
-  Math.max(0, -z - 17) * 0.055;
+// The farm is a page of a pop-up book: everything stands on a flat sheet, so
+// there is no terrain relief to follow.
+const terrainY = () => 0;
 const blend = THREE.MathUtils.lerp;
 
 function groundDistance(x, z, paths) {
@@ -161,6 +163,104 @@ function groundGeometry(width, depth, nx, nz, centerZ, elevation, tint) {
   return geometry;
 }
 
+// A cut-paper card. Each polygon is drawn flat in the XY plane with its foot on
+// y = 0 and is cut twice (front and back) so both faces catch the light; crossed
+// cards add a second copy turned a quarter, which lets one instance read as a
+// standing paper shape from any direction. The vertex tint runs from a shaded
+// foot to a lit head, the way a printed card fades toward its fold.
+function cardGeometry(polygons, { crossed = true, foot = 0.78, head = 1.06 } = {}) {
+  const positions = [],
+    colors = [],
+    indices = [];
+  const fan = (polygon, turn, flip) => {
+    const base = positions.length / 3;
+    const cos = Math.cos(turn),
+      sin = Math.sin(turn);
+    const ring = polygon.ring;
+    const points = polygon.hub ? [polygon.hub, ...ring] : ring;
+    for (const [x, y] of points) {
+      positions.push(x * cos, y, -x * sin);
+      const tint = blend(foot, head, y);
+      colors.push(tint, tint, tint);
+    }
+    const count = points.length;
+    const triangles = polygon.hub ? count - 1 : count - 2;
+    for (let i = 0; i < triangles; i++) {
+      const a = base,
+        b = base + 1 + i,
+        c = polygon.hub ? base + 1 + ((i + 1) % ring.length) : base + 2 + i;
+      if (flip) indices.push(a, c, b);
+      else indices.push(a, b, c);
+    }
+  };
+  const turns = crossed ? [0, Math.PI / 2] : [0];
+  for (const turn of turns)
+    for (const polygon of polygons) {
+      fan(polygon, turn, false);
+      fan(polygon, turn, true);
+    }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// A trunk is a tapered strip; a broad crown is a scalloped disc; a pine is three
+// stacked tiers. All three stand on y = 0 so an instance only needs a position.
+const trunkCardGeometry = () =>
+  cardGeometry(
+    [
+      {
+        ring: [
+          [-0.5, 0],
+          [0.5, 0],
+          [0.34, 1],
+          [-0.34, 1],
+        ],
+      },
+    ],
+    { foot: 0.7, head: 1.04 },
+  );
+const crownCardGeometry = () => {
+  const ring = [];
+  const lobes = 9;
+  for (let i = 0; i < lobes * 3; i++) {
+    const angle = (i / (lobes * 3)) * Math.PI * 2;
+    const radius = 0.46 + 0.05 * Math.cos(angle * lobes);
+    ring.push([Math.cos(angle) * radius, 0.55 + Math.sin(angle) * radius * 0.9]);
+  }
+  return cardGeometry([{ hub: [0, 0.55], ring }], { foot: 0.72, head: 1.08 });
+};
+const pineCardGeometry = () =>
+  cardGeometry(
+    [
+      {
+        ring: [
+          [-0.5, 0.02],
+          [0.5, 0.02],
+          [0, 0.52],
+        ],
+      },
+      {
+        ring: [
+          [-0.38, 0.34],
+          [0.38, 0.34],
+          [0, 0.76],
+        ],
+      },
+      {
+        ring: [
+          [-0.26, 0.62],
+          [0.26, 0.62],
+          [0, 1],
+        ],
+      },
+    ],
+    { foot: 0.74, head: 1.08 },
+  );
+
 export function createFarmScene() {
   const group = new THREE.Group();
   group.name = 'ZhijieFarmRoot';
@@ -168,8 +268,10 @@ export function createFarmScene() {
   const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const between = (a, b) => blend(a, b, rng());
   const pick = (array) => array[Math.floor(rng() * array.length)];
-  const mat = (color, extra) =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.92, ...extra });
+  const mat = (color, extra = {}) => {
+    const { roughness, ...rest } = extra;
+    return paperMaterial({ color, ...rest });
+  };
   const wood = farmSurface('wood');
   const materials = {
     wood: mat(0x9b8269, { map: wood }),
@@ -178,7 +280,6 @@ export function createFarmScene() {
     field: mat(0xffffff, { vertexColors: true, map: farmSurface('field', 29, 31) }),
     leafy: mat(0xffffff),
     grass: mat(0xffffff, { side: THREE.DoubleSide }),
-    grain: mat(0xffffff),
     rocks: mat(0xffffff),
     yellow: mat(0xf7cb3e, { side: THREE.DoubleSide }),
     white: mat(0xf4f1e3),
@@ -195,12 +296,16 @@ export function createFarmScene() {
     petals: mat(0xffffff, { roughness: 0.62 }),
     cores: mat(0xffffff, { roughness: 0.95 }),
     panelBright: mat(0x5da13f),
+    card: mat(0xffffff, { vertexColors: true, side: THREE.DoubleSide }),
+    cut: mat(0xffffff, { vertexColors: true }),
+    page: mat(0xefe6d2),
+    cover: mat(0x3f5a45),
+    table: mat(0xcdb696),
   };
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const stoneGeo = new THREE.IcosahedronGeometry(1, 1);
   const clumpGeo = new THREE.IcosahedronGeometry(1, 1);
   const crownGeo = new THREE.IcosahedronGeometry(1, 0);
-  const poleGeo = new THREE.CylinderGeometry(0.62, 1, 1, 7);
   const leafGeo = farmLeafGeometry();
   const box = (parent, material, x, y, z, w, h, d, ry = 0, rx = 0) => {
     const mesh = new THREE.Mesh(boxGeo, material);
@@ -245,85 +350,83 @@ export function createFarmScene() {
   );
   ground.name = '主土路与步道';
   ground.receiveShadow = true;
+  ground.userData.fixed = true;
   group.add(ground);
+
+  // The printed sheet is the top of a book: a block of pages, a cover board and
+  // the desk it lies on. The desk stops short of the horizon so its far edge
+  // reads as a table edge instead of a band under the sky.
+  const book = new THREE.Group();
+  book.name = '立体书';
+  book.userData.fixed = true;
+  group.add(book);
+  for (let i = 0; i < 6; i++) {
+    const sheet = box(
+      book,
+      materials.page,
+      0,
+      -0.07 - i * 0.09,
+      -18,
+      104.5 - i * 0.06,
+      0.085,
+      111.5 - i * 0.06,
+    );
+    sheet.castShadow = false;
+  }
+  box(book, materials.cover, 0, -0.7, -18, 110, 0.16, 117);
+  const table = new THREE.Mesh(
+    new THREE.PlaneGeometry(330, 330).rotateX(-Math.PI / 2),
+    materials.table,
+  );
+  table.name = '桌面';
+  table.position.set(0, -0.79, -18);
+  table.receiveShadow = true;
+  book.add(table);
 
   const ridge = new THREE.Group();
   ridge.name = '山坡与林线';
+  ridge.userData.foldEach = true;
   group.add(ridge);
-  const hills = [
-    {
-      center: -105,
-      color: '#a6c9d2',
-      peaks: [
-        [-51, 26, 31],
-        [3, 21, 42],
-        [70, 29, 42],
-      ],
-      width: 30,
-    },
-    {
-      center: -77,
-      color: '#7aa55f',
-      peaks: [
-        [-41, 24, 31],
-        [14, 12, 37],
-        [60, 21, 34],
-      ],
-      width: 23,
-    },
-    {
-      center: -52,
-      color: '#6d9a4f',
-      peaks: [
-        [-37, 17, 25],
-        [9, 11, 28],
-        [49, 15, 23],
-      ],
-      width: 17,
-    },
+  // Three backdrop cards stand at the back of the page, the way a pop-up book
+  // stacks its scenery; the scalloped top edge reads as a tree line.
+  const ridges = [
+    { z: -64, color: '#a6c9d2', height: 23, bumps: 1.1 },
+    { z: -55, color: '#7aa55f', height: 15, bumps: 1.5 },
+    { z: -46, color: '#6d9a4f', height: 9, bumps: 1.2 },
   ];
-  for (const [i, hill] of hills.entries()) {
-    const height = (x, z) => {
-      const crest = hill.center + 5 * Math.sin(x * 0.045) + 2 * Math.sin(x * 0.13 + i);
-      const h = hill.peaks.reduce(
-        (sum, [cx, peak, w]) => sum + peak * Math.exp(-(((x - cx) / w) ** 2)),
-        0,
-      );
-      return (
-        (h + 0.72 * Math.sin(x * 0.38) * Math.sin(z * 0.43)) *
-          Math.exp(-(((z - crest) / hill.width) ** 2)) -
-        2.5
-      );
-    };
-    const base = new THREE.Color(hill.color);
-    const geom = groundGeometry(245, 95, 112, 66, hill.center, height, (x, z) =>
-      base
-        .clone()
-        .multiplyScalar(
-          0.73 +
-            0.23 * Math.sin(x * 0.21 + z * 0.25) ** 2 +
-            0.31 * Math.sin(x * 1.85 - z * 0.76) ** 2,
-        ),
-    );
-    ridge.add(new THREE.Mesh(geom, materials.ground));
-    if (i > 0) {
-      const trees = [];
-      for (let n = 0; n < 1600; n++) {
-        const x = between(-100, 100),
-          z = hill.center + between(-14, 15),
-          y = height(x, z);
-        const s = between(0.45, 1.2);
-        trees.push(
-          item(
-            [x, y + 0.21 * s, z],
-            [s, s * between(0.57, 0.99), s],
-            base.clone().lerp(new THREE.Color('#4f7d3c'), 0.45).multiplyScalar(between(0.7, 1.14)),
-            [0, rng() * 6, 0],
-          ),
-        );
+  for (const [i, card] of ridges.entries()) {
+    const base = new THREE.Color(card.color);
+    const positions = [],
+      colors = [],
+      indices = [];
+    const steps = 120;
+    for (let s = 0; s <= steps; s++) {
+      const x = -51 + (102 * s) / steps;
+      const crest =
+        card.height *
+        (0.6 + 0.4 * Math.sin(x * 0.07 + i * 1.7) ** 2) *
+        Math.max(0, 1 - (Math.abs(x) / 56) ** 2.4) ** 0.5;
+      const top = crest + card.bumps * Math.abs(Math.sin(x * 1.7 + i * 2.1));
+      positions.push(x, -0.6, card.z, x, top, card.z);
+      const low = base.clone().multiplyScalar(0.8);
+      const high = base.clone().multiplyScalar(1.05);
+      colors.push(low.r, low.g, low.b, high.r, high.g, high.b);
+      if (s < steps) {
+        const a = s * 2;
+        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
-      batch(ridge, '远坡林冠', clumpGeo, materials.leafy, trees, false);
     }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const backdrop = new THREE.Mesh(geometry, materials.card);
+    backdrop.name = `远山纸板${i + 1}`;
+    backdrop.receiveShadow = true;
+    // the backdrops stand at the far edge of the page, so they fall forward
+    backdrop.userData.foldDir = 1;
+    ridge.add(backdrop);
   }
 
   const trunks = [],
@@ -331,79 +434,35 @@ export function createFarmScene() {
     needles = [],
     pebbles = [],
     tufts = [];
-  function timber(from, to, radius, color = '#726049') {
-    const a = new THREE.Vector3(...from),
-      b = new THREE.Vector3(...to);
-    const delta = b.clone().sub(a);
-    const q = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      delta.clone().normalize(),
-    );
-    trunks.push(
-      item(
-        a.add(b).multiplyScalar(0.5).toArray(),
-        [radius, delta.length(), radius],
-        color,
-        new THREE.Euler().setFromQuaternion(q).toArray().slice(0, 3),
-      ),
-    );
-  }
   const bark = ['#6a5741', '#7a6549', '#8a7457', '#948066'];
   // Lush garden foliage: saturated greens with light and dark notes for depth.
   const canopies = ['#4f7d3c', '#5c8d46', '#689a52', '#47723a', '#79a75c', '#5f8b44'];
+  // Trees are cut from card: a trunk strip plus crossed crown cards. Every card
+  // is flat, so the whole wood reads as paper rather than as modelled volumes.
   function tree(x, z, height, kind = 'broad') {
     const y = terrainY(x, z);
-    const color = pick(bark);
-    const dx = between(-0.55, 0.55),
-      dz = between(-0.38, 0.38);
-    timber([x, y - 0.13, z], [x + dx, y + height * 0.82, z + dz], height * 0.036, color);
+    const width = height * 0.09;
+    trunks.push(
+      item([x, y - 0.05, z], [width, height * 0.6, width], pick(bark), [0, rng() * 6, 0]),
+    );
     if (kind === 'pine') {
-      for (let j = 0; j < 7; j++) {
-        const h = 0.18 * height * (1 - j * 0.099);
-        needles.push(
-          item(
-            [x + (dx * j) / 8, y + height * (0.36 + j * 0.1), z + (dz * j) / 8],
-            [h, height * between(0.22, 0.33), h * between(0.8, 1.2)],
-            pick(canopies),
-            [0, rng() * 6, between(-0.11, 0.11)],
-          ),
-        );
-      }
+      const span = height * 0.36;
+      needles.push(item([x, y, z], [span, height * 0.96, span], pick(canopies), [0, rng() * 6, 0]));
       return;
     }
-    for (let j = 0; j < 6; j++) {
-      const az = j * 2.399 + dx,
-        distance = between(0.15, 0.34) * height;
-      const tx = x + Math.cos(az) * distance,
-        tz = z + Math.sin(az) * distance;
-      const top = y + height * between(0.66, 0.94);
-      const start = [x + dx * 0.5, y + height * between(0.35, 0.57), z + dz * 0.5];
-      const middle = [
-        blend(start[0], tx, 0.63),
-        blend(start[1], top, 0.55),
-        blend(start[2], tz, 0.63),
-      ];
-      timber(start, middle, height * 0.017, color);
-      timber(middle, [tx, top, tz], height * 0.011, color);
-      for (let k = 0; k < (kind === 'bare' ? 3 : 8); k++) {
-        const a = k * 2.4 + az,
-          off = between(0.04, 0.16) * height;
-        const vx = tx + Math.cos(a) * off,
-          vz = tz + Math.sin(a) * off,
-          vy = top + between(-0.05, 0.17) * height;
-        if (kind === 'bare') timber(middle, [vx, vy, vz], height * 0.0042, '#9a8b76');
-        else {
-          const s = between(0.075, 0.17) * height;
-          crowns.push(
-            item(
-              [vx, vy, vz],
-              [s * between(1.1, 1.42), s * between(0.67, 0.95), s],
-              pick(canopies),
-              [0, rng() * 6, between(-0.6, 0.6)],
-            ),
-          );
-        }
-      }
+    const size = height * between(0.3, 0.4);
+    for (let j = 0; j < 4; j++) {
+      const angle = j * 2.399 + rng();
+      const off = between(0.04, 0.2) * height;
+      const wide = size * between(0.85, 1.2);
+      crowns.push(
+        item(
+          [x + Math.cos(angle) * off, y + height * between(0.52, 0.8), z + Math.sin(angle) * off],
+          [wide, size * between(0.7, 0.95), wide],
+          pick(canopies),
+          [0, rng() * 6, between(-0.12, 0.12)],
+        ),
+      );
     }
   }
   // Near trees frame the entrance and the treehouse; rows behind the site form an irregular woodland edge.
@@ -412,13 +471,20 @@ export function createFarmScene() {
   tree(16, -10, 12, 'pine');
   tree(29.6, 15.4, 7);
   tree(18, 15, 8);
-  tree(-19, -10, 8.8);
+  tree(-22.5, -8.5, 8.8);
   for (let i = 0; i < 93; i++) {
     const x = between(-46, 46),
       z = between(-42, -21);
     const height = between(3.4, 8);
     if (x > -7 && x < 19 && z > -30) continue;
-    tree(x, z, height, i % 3 === 0 ? 'pine' : 'broad');
+    const besidePetYard =
+      x > PET_YARD_AT[0] - 6 && x < PET_YARD_AT[0] + 6 && z > PET_YARD_AT[1] - 7;
+    tree(
+      x,
+      besidePetYard ? PET_YARD_AT[1] - 13 - (z - PET_YARD_AT[1]) * 0.5 : z,
+      height,
+      i % 3 === 0 ? 'pine' : 'broad',
+    );
   }
   for (const side of [-1, 1])
     for (let i = 0; i < 29; i++) {
@@ -468,6 +534,22 @@ export function createFarmScene() {
     const parent = area.landmark ? landmarks.get(area.landmark) : group;
     for (const placement of area.objects) place(parent, ...placement);
     for (const points of area.fences ?? []) fence(parent, points);
+  }
+  const petPanels = new THREE.Group();
+  petPanels.name = '蓝白围栏';
+  petPanels.userData.foldEach = true;
+  landmarks.get('pets').add(petPanels);
+  for (let i = 0; i < 18; i++) {
+    box(
+      petPanels,
+      i % 2 ? materials.panelPale : materials.panelBlue,
+      -5.42,
+      0.9,
+      -5.85 + i * 0.6,
+      0.07,
+      1.8,
+      0.56,
+    );
   }
   // Plants beside the later vegetable and treehouse zones use the same model library.
   for (const [x, z, height, angle] of [
@@ -555,32 +637,6 @@ export function createFarmScene() {
   for (const x of [0.57, 1.5]) {
     farmRod(house, materials.weathered, [x, 0.04, 3.87], [x, 1.9, 1.39], 0.065);
     farmRod(house, materials.weatheredDark, [x, 0.53, 3.73], [x, 2.48, 1.43], 0.031);
-  }
-  // The green corrugated wall stands behind the cabin in the reference footage.
-  const backWallZ = -6.6;
-  for (let i = 0; i < 26; i++) {
-    const x = -4.4 + i * 0.4;
-    box(house, materials.panelGreen, x, 1.06, backWallZ, 0.36, 2.12, 0.08);
-  }
-  for (const x of [-4.5, -0.3, 3.9, 5.7])
-    box(house, materials.panelPale, x, 1.06, backWallZ, 0.17, 2.18, 0.13);
-  box(house, materials.panelPale, -2.4, 1.32, backWallZ + 0.07, 2.2, 0.11, 0.13);
-  box(house, materials.panelPale, -2.4, 0.6, backWallZ + 0.07, 2.2, 0.11, 0.13);
-  for (const x of [-3.5, -1.3])
-    box(house, materials.panelPale, x, 0.96, backWallZ + 0.07, 0.11, 0.84, 0.13);
-  box(house, materials.shade, -2.4, 0.96, backWallZ - 0.04, 2.04, 0.74, 0.06);
-  for (let i = 0; i < 18; i++) {
-    const x = -5.2 + i * 0.6;
-    box(
-      house,
-      i % 2 ? materials.panelPale : materials.panelBlue,
-      x,
-      0.9,
-      backWallZ - 2.6,
-      0.56,
-      1.8,
-      0.07,
-    );
   }
   function picnic(parent, x, z, s = 1) {
     box(parent, materials.white, x, 0.68 * s, z, 1.34 * s, 0.09 * s, 0.75 * s);
@@ -744,7 +800,7 @@ export function createFarmScene() {
       });
     }
   }
-  batch(garden, '花盆', crownGeo, materials.rocks, pots);
+  batch(garden, '花盆', crownGeo, materials.rocks, pots).userData.fold = 'pop';
   batchFlowers(
     garden,
     potBeds,
@@ -838,6 +894,7 @@ export function createFarmScene() {
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   flowerHit.position.set(...flowerLocal(19.9, 8.2, 0.16));
+  flowerHit.userData.fixed = true;
   flowerLandmark.add(flowerHit);
 
   const clearing = landmarks.get('meadow');
@@ -846,6 +903,7 @@ export function createFarmScene() {
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   hit.position.y = 0.12;
+  hit.userData.fixed = true;
   clearing.add(hit);
   for (const [x, z] of [
     [5.3, 1.6],
@@ -914,7 +972,7 @@ export function createFarmScene() {
     [17.2, -3.4, 2.0, 16],
     [-17.4, -12.6, 2.2, 16],
     [2.4, -20.4, 2.4, 18],
-    [-12.4, -17.6, 2.0, 14],
+    [-17.6, -16.7, 1.6, 14],
   ]) {
     for (let i = 0; i < count; i++) {
       const angle = rng() * Math.PI * 2,
@@ -944,10 +1002,10 @@ export function createFarmScene() {
   }
   batchFlowers(group, lawnBeds, materials, [0, 0, 0], '草地');
   batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);
-  batch(group, '围栏木桩与枝干', poleGeo, materials.grain, trunks);
-  batch(group, '近景阔叶树冠', clumpGeo, materials.leafy, crowns);
-  batch(group, '针叶林', new THREE.ConeGeometry(1, 1, 7), materials.leafy, needles);
-  batch(group, '路边及花畦石块', stoneGeo, materials.rocks, pebbles);
+  batch(group, '围栏木桩与枝干', trunkCardGeometry(), materials.cut, trunks);
+  batch(group, '近景阔叶树冠', crownCardGeometry(), materials.cut, crowns);
+  batch(group, '针叶林', pineCardGeometry(), materials.cut, needles);
+  batch(group, '路边及花畦石块', stoneGeo, materials.rocks, pebbles).userData.fold = 'skip';
 
   return {
     group,

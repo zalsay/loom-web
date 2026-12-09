@@ -4,6 +4,7 @@
 
 html,
 body {
+  --pill-height: 39px;
   margin: 0;
   padding: 0;
   width: 100%;
@@ -29,6 +30,38 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.region-fold-button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: rgba(245, 246, 233, 0.65);
+  color: #233527;
+  cursor: pointer;
+}
+
+.region-fold-button[hidden] {
+  display: none;
+}
+
+.region-fold-button[aria-expanded='false'] .region-fold-arrow {
+  transform: rotate(180deg);
+  transform-origin: 12px 10px;
+}
+
+.region-fold-button:hover,
+.region-fold-button:focus-visible {
+  outline: 2px solid #395c3e;
+  outline-offset: 2px;
 }
 
 /* 嵌入模式：在官网主页等嵌入 iframe 时隐藏外围控制面板 */
@@ -57,7 +90,13 @@ body.embedded .hint-pill {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 16px;
+  padding: 0 16px;
+}
+
+.brand-badge,
+.hud-panel.is-collapsed,
+.hint-pill {
+  height: var(--pill-height);
   background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -127,9 +166,19 @@ body.embedded .hint-pill {
 /* 收起时缩成一枚小圆钮，只留标题和展开箭头 */
 .hud-panel.is-collapsed {
   width: auto;
-  padding: 6px 6px 6px 18px;
+  padding: 0 12px 0 16px;
+}
+
+.hud-panel.is-collapsed .panel-toggle {
+  width: 20px;
+  height: calc(var(--pill-height) - 2px);
+}
+
+.hud-panel.is-collapsed .panel-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   border-radius: 999px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
 }
 
 .hud-header {
@@ -374,11 +423,10 @@ body.embedded .hint-pill {
   position: absolute;
   bottom: 20px;
   right: 20px;
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-radius: 999px;
-  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0 16px;
   font-size: 11.5px;
   color: #4b664f;
   pointer-events: none;
@@ -386,19 +434,21 @@ body.embedded .hint-pill {
 }
 
 @media (max-width: 640px) {
-  #canvas-container {
-    bottom: 32dvh;
-    height: auto;
+  body:not(.embedded) {
+    --pill-height: 44px;
+    --mobile-left: calc(12px + env(safe-area-inset-left));
+    --mobile-right: calc(12px + env(safe-area-inset-right));
+    --mobile-bottom: calc(12px + env(safe-area-inset-bottom));
   }
   .top-bar {
-    top: 12px;
-    left: 12px;
-    right: 12px;
+    top: calc(12px + env(safe-area-inset-top));
+    left: var(--mobile-left);
+    right: var(--mobile-right);
     flex-wrap: wrap;
     gap: 8px;
   }
   .brand-badge {
-    padding: 8px 12px;
+    padding-inline: 12px;
   }
   .brand-badge h1 {
     font-size: 13px;
@@ -410,34 +460,42 @@ body.embedded .hint-pill {
     gap: 5px;
   }
   .nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
     padding: 8px 9px;
     font-size: 11px;
     white-space: nowrap;
   }
-  body.embedded #canvas-container {
-    bottom: 0;
-    height: 100%;
+  .hud-panel,
+  .info-card {
+    left: var(--mobile-left);
+    right: var(--mobile-right);
+    width: auto;
+    max-width: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .hud-panel {
-    bottom: 12px;
-    left: 12px;
-    right: 12px;
-    width: auto;
-    max-height: 45vh;
-    overflow-y: auto;
+    bottom: var(--mobile-bottom);
+    max-height: 48dvh;
   }
   .hud-panel.is-collapsed {
     right: auto;
     max-height: none;
     overflow: visible;
-    padding: 6px 6px 6px 16px;
+    padding-inline: 12px 10px;
   }
   .info-card {
     top: auto;
-    bottom: 12px;
-    left: 12px;
-    right: 12px;
-    width: auto;
+    bottom: calc(var(--mobile-bottom) + var(--pill-height) + 8px);
+    max-height: 36dvh;
+  }
+  .region-fold-button {
+    width: 44px;
+    height: 44px;
   }
   .hint-pill {
     display: none;

@@ -205,6 +205,8 @@ export function batchFlowers(parent, beds, materials, origin = [0, 0, 0], prefix
     const mesh = farmInstances(parent, name, geometry, material, transforms);
     mesh.castShadow = shadows;
     mesh.receiveShadow = false;
+    // a bloom grows out of the page rather than swinging up on a hinge
+    mesh.userData.fold = 'pop';
     return mesh;
   };
   batch(`${prefix}花瓣`, geo.daisy, materials.petals, shift(beds.daisyHeads), true);

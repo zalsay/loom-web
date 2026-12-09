@@ -297,7 +297,7 @@ document.addEventListener('visibilitychange', () => {
   else startHeroCarousel();
 });
 
-// 首页主题介绍轮播：0 = 织界·AiLab，1 = 织界·农场
+// 首页主题介绍轮播：0 = 织界·AiLab，1 = 漫花园
 const heroSlides = [
   {
     pillText: '认识 Loom OS',
@@ -317,18 +317,18 @@ const heroSlides = [
     worldSublinkHref: './create.html',
   },
   {
-    pillText: '走进织界农场',
+    pillText: '走进漫花园',
     pillHref: './farm.html',
-    eyebrow: '给孩子的想法找一块真实的土地 · FARM',
+    eyebrow: '给孩子的想法找一块真实的土地 · GARDEN',
     title: '找一块土地，<br />做真正有用的<span class="serif-accent">装置。</span>',
     description: '穿过木门，沿土路走到山脚下的草地。<br />看看入口旁的淡绿小屋、白布棚和宠物围栏。',
-    primaryText: '进入农场',
+    primaryText: '进入漫花园',
     primaryHref: './farm.html',
     secondaryText: '逛逛织界实验室',
     secondaryHref: './world.html',
-    footnote: '从实拍里的小路走进农场。<br /><span>场地按视频重建，距离和尺寸为近似值。</span>',
-    topline: '织界 · 农场',
-    worldCoord: '来织界农场看一看。',
+    footnote: '从实拍里的小路走进漫花园。<br /><span>场地按视频重建，距离和尺寸为近似值。</span>',
+    topline: '漫花园',
+    worldCoord: '来漫花园看一看。',
     worldSublinkText: '沿小路去逛逛 ↗',
     worldSublinkHref: './farm.html',
   },

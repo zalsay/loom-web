@@ -1,8 +1,22 @@
+export const PET_YARD_AT = [-14.15, -23.2];
+
+const petYardPoint = ([x, z]) => [PET_YARD_AT[0] + (z + 12), PET_YARD_AT[1] - x];
+const petGateSource = [3.07, -10.49];
+export const PET_YARD_GATE = petYardPoint(petGateSource);
+
+const petYardPlacement = ([id, x, z, yaw, ...options]) => [
+  id,
+  ...petYardPoint([x, z]),
+  yaw + Math.PI / 2,
+  ...options,
+];
+
 // Positions inferred from the walking footage, not surveyed distances.
 // [model, x, z, yaw, options, heightAboveGround, scale]. Multiple placements share one builder.
 export const FARM_REFERENCE_AREAS = [
   {
     id: 'arrival',
+    landmark: 'entrance',
     objects: [
       ['palm', -11.3, 18.8, 0.3, { height: 6.6 }],
       ['palm', -12.6, 16.1, 1.5, { height: 5.8 }],
@@ -43,6 +57,7 @@ export const FARM_REFERENCE_AREAS = [
   },
   {
     id: 'cabin-edge',
+    landmark: 'shed',
     objects: [
       ['yellowFlowers', -12.06, 9.0, 0.28, { width: 3.8, depth: 2.44 }],
       ['yellowFlowers', -12.93, 7.14, -0.14, { width: 4.3, depth: 2.11, phase: 2 }],
@@ -61,32 +76,32 @@ export const FARM_REFERENCE_AREAS = [
     id: 'rest-area',
     landmark: 'canopy',
     objects: [
-      ['shadeSail', -14.5, -5.5, -0.08, { width: 4.5, depth: 3.28 }],
-      ['shadeSail', -10.05, -5.88, -0.07, { width: 4.24, depth: 3.04, polarity: -1 }],
-      ['longTable', -14.4, -5.59, -0.09],
-      ['longTable', -10.18, -5.82, 0.04],
-      ['foldingChair', -15.12, -4.61, 2.98],
-      ['foldingChair', -14.1, -4.61, 3.25],
-      ['foldingChair', -14.75, -6.42, 0.13],
-      ['foldingChair', -10.66, -4.8, 2.95],
-      ['foldingChair', -9.7, -4.92, 3.31],
-      ['foldingChair', -9.48, -6.79, 0.05],
-      ['foldedCloth', -15.12, -4.61, 2.98],
-      ['foldedCloth', -10.66, -4.8, 2.95, { light: false }],
-      ['crossStand', -10.92, -2.84, 0.15],
-      ['metalTrough', -11.21, -8.18, -0.06, { length: 2.34 }],
+      ['shadeSail', -12.09, -3.47, 1.49, { width: 4.5, depth: 3.28 }],
+      ['shadeSail', -12.47, -7.92, 1.5, { width: 4.24, depth: 3.04, polarity: -1 }],
+      ['longTable', -12.18, -3.57, 1.48],
+      ['longTable', -12.41, -7.79, 1.61],
+      ['foldingChair', -11.2, -2.85, -1.73],
+      ['foldingChair', -11.2, -3.87, -1.46],
+      ['foldingChair', -13.01, -3.22, 1.7],
+      ['foldingChair', -11.39, -7.31, -1.76],
+      ['foldingChair', -11.51, -8.27, -1.4],
+      ['foldingChair', -13.38, -8.49, 1.62],
+      ['foldedCloth', -11.2, -2.85, -1.73],
+      ['foldedCloth', -11.39, -7.31, -1.76, { light: false }],
+      ['crossStand', -8.95, -2.6, 1.5],
+      ['metalTrough', -9.6, -9.3, 1.5, { length: 2.34 }],
       ['metalTrough', -8.25, -7.91, -0.12, { length: 1.54 }],
-      ['shrub', -15.5, -8.01, 0.8, { size: 2.1 }],
-      ['shrub', -12.68, -7.0, 0.4, { size: 1.55 }],
+      ['trianglePanel', -15.8, -12.4, 1.52],
+      ['topPanelPole', -15.8, -13.9, 1.57],
+      ['shrub', -17.6, -4.5, 0.8, { size: 2.1 }],
+      ['shrub', -15.8, 1.6, 0.4, { size: 1.55 }],
     ],
   },
   {
     id: 'meadow-objects',
+    landmark: 'meadow',
     objects: [
       ['metalTrough', -2.5, -3.83, 0.38],
-      ['floweringTree', -6.73, -12, 0.36, { height: 6.7 }],
-      ['trianglePanel', -5.85, -8.82, 0.18],
-      ['topPanelPole', -6.03, -9.6, 0.12],
       ['blueBoard', -1.75, -6.22, 0.32],
       ['boulder', -2.38, -6.12, 0.31, { shape: [0.27, 0.17, 0.22] }],
       ['forkMarker', -0.92, -4.96, 0.22, { height: 1.46 }],
@@ -124,9 +139,10 @@ export const FARM_REFERENCE_AREAS = [
         [-4.12, -12.42],
         [-4.2, -10.05],
       ],
-    ],
+    ].map((points) => points.map(petYardPoint)),
     objects: [
-      ['petGate', 3.07, -10.49, 0.025],
+      ['floweringTree', -5.4, -19.3, 0.36, { height: 6.7 }],
+      ['petGate', ...petGateSource, 0.025],
       [
         'signboard',
         3.07,
@@ -157,11 +173,6 @@ export const FARM_REFERENCE_AREAS = [
       ['paleHutch', 0.66, -13.47, -0.16],
       ['paleHutch', 2.55, -15.05, 0.32, {}, 0, 0.9],
       ['ropeBeam', -0.26, -16.17, -0.1, { width: 2.24, height: 2.58 }],
-    ],
-  },
-  {
-    id: 'tray-edge',
-    objects: [
       ['trayRack', 6.54, -10.65, 0.21],
       ['trayRack', 8.5, -11.31, 0.22, { width: 1.32, levels: 2 }],
       ['backboard', 6.35, -11.44, 0.18],
@@ -171,7 +182,7 @@ export const FARM_REFERENCE_AREAS = [
       ['ropeBeam', 8.68, -16.37, 0.4, { width: 2.65, ropes: 2 }],
       ['boulder', 8.06, -14.99, 0.43, { shape: [0.67, 0.63, 0.55], dark: true }],
       ['boulder', 9.08, -14.69, 0.25, { shape: [0.73, 0.43, 0.61] }],
-    ],
+    ].map(petYardPlacement),
   },
   {
     id: 'outer-lawn',
