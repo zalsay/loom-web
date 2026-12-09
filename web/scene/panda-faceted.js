@@ -367,7 +367,7 @@ export function createFacetedPanda() {
     const original = o.material;
     faceMaterials.add(original);
     o.material = new THREE.MeshLambertMaterial({
-      color: /^eye-(left|right)$/.test(o.name) ? 0xffffff : original.color.clone(),
+      color: /^eye-(left|right)$/.test(o.name) ? 0x20252a : original.color.clone(),
     });
   });
   for (const original of faceMaterials) original.dispose();
