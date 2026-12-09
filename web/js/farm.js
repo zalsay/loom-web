@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createFarmScene, FARM_CONFIG } from '../scene/farm-scene.js';
 import { createFoldBook } from '../scene/farm-fold.js';
+import { createMicroduck } from '../scene/microduck.js';
 import { createPaperPost } from './paper-post.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -84,7 +85,7 @@ function init() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
   scene.fog = new THREE.FogExp2(0xbcdcf2, 0.0026);
-  const camera = new THREE.PerspectiveCamera(43, 1, 0.15, 315);
+  const camera = new THREE.PerspectiveCamera(43, 1, 0.3, 315);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
@@ -124,6 +125,105 @@ function init() {
     selectedRegionId,
     opener,
     lastFrame;
+
+  // 步行模式：从木门外以人眼高度沿土路往里走。↑↓ 前进后退，←→ 转身。
+  // 第一人称防晕：步速约 1.3 m/s，转身约 63°/s。
+  // 第三人称：摇杆控制 Microduck 走路，镜头跟在它身后，拖动画面绕着它转。
+  const WALK = { speed: 1.3, turn: 1.1, start: [0, 25], bounds: [-30, 30, -32, 30], dist: 1.6 };
+  const walk = {
+    active: false,
+    yaw: 0,
+    orbit: 0,
+    pitch: 0,
+    held: { up: false, down: false, left: false, right: false },
+    axis: { x: 0, y: 0 },
+  };
+  const duck = createMicroduck();
+  duck.setVisible(false);
+  scene.add(duck.group);
+  const walkLook = new THREE.Vector3();
+  const followAt = new THREE.Vector3();
+  // alpha = 1 立即到位；小于 1 时平滑跟随，避免镜头生硬抖动。
+  function lookAhead(alpha = 1) {
+    const p = duck.group.position;
+    // 注视点放在鸭子身体和脖子之间，镜头离得更近，鸭子在画面里更大。
+    walkLook.set(p.x, p.y + 0.6, p.z);
+    const angle = walk.yaw + walk.orbit;
+    const elev = THREE.MathUtils.clamp(0.33 + walk.pitch, 0.05, 1.0);
+    followAt.set(
+      walkLook.x + Math.sin(angle) * Math.cos(elev) * WALK.dist,
+      walkLook.y + Math.sin(elev) * WALK.dist,
+      walkLook.z + Math.cos(angle) * Math.cos(elev) * WALK.dist,
+    );
+    camera.position.lerp(followAt, alpha);
+    camera.lookAt(walkLook);
+  }
+  function startWalk() {
+    transition = null;
+    walk.active = true;
+    walk.yaw = 0;
+    walk.orbit = 0;
+    walk.pitch = 0;
+    duck.group.position.set(WALK.start[0], 0, WALK.start[1]);
+    duck.group.rotation.y = 0;
+    duck.update(0, 1);
+    duck.setVisible(true);
+    lookAhead(1);
+    controls.enabled = false;
+    // 跟随视角用稍宽的视野，减轻转身时的晕眩感。
+    walk.baseFov = camera.fov;
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+    document.body.classList.add('walking');
+    walkButton?.setAttribute('aria-pressed', 'true');
+    walkButton?.classList.add('active');
+    card.hidden = true;
+    updateRotation();
+  }
+  function stopWalk() {
+    if (!walk.active) return;
+    walk.active = false;
+    for (const key in walk.held) walk.held[key] = false;
+    walk.forwardVel = 0;
+    walk.turnVel = 0;
+    duck.setVisible(false);
+    resetStick();
+    controls.target.copy(walkLook);
+    controls.enabled = !embedded;
+    camera.fov = walk.baseFov ?? 43;
+    camera.updateProjectionMatrix();
+    document.body.classList.remove('walking');
+    walkButton?.setAttribute('aria-pressed', 'false');
+    walkButton?.classList.remove('active');
+  }
+  function stepWalk(dt) {
+    const h = walk.held;
+    const clamp1 = (v) => THREE.MathUtils.clamp(v, -1, 1);
+    const turnTarget = clamp1((h.left ? 1 : 0) - (h.right ? 1 : 0) - walk.axis.x);
+    const forwardTarget = clamp1((h.up ? 1 : 0) - (h.down ? 1 : 0) + walk.axis.y);
+    // 平滑加减速：约 0.25 秒接近目标速度，避免突然起步和急停引起头晕。
+    const ease = 1 - Math.exp(-dt / 0.12);
+    walk.forwardVel = (walk.forwardVel ?? 0) + (forwardTarget - (walk.forwardVel ?? 0)) * ease;
+    walk.turnVel = (walk.turnVel ?? 0) + (turnTarget - (walk.turnVel ?? 0)) * ease;
+    if (Math.abs(walk.forwardVel) < 0.001) walk.forwardVel = 0;
+    if (Math.abs(walk.turnVel) < 0.001) walk.turnVel = 0;
+    const turn = walk.turnVel;
+    const forward = walk.forwardVel;
+    walk.yaw += turn * WALK.turn * dt;
+    const [minX, maxX, minZ, maxZ] = WALK.bounds;
+    const p = duck.group.position;
+    p.x = THREE.MathUtils.clamp(p.x - Math.sin(walk.yaw) * forward * WALK.speed * dt, minX, maxX);
+    p.z = THREE.MathUtils.clamp(p.z - Math.cos(walk.yaw) * forward * WALK.speed * dt, minZ, maxZ);
+    duck.group.rotation.y = walk.yaw;
+    duck.update(Math.abs(forward) + Math.abs(turn) * 0.5, dt);
+    lookAhead(1 - Math.exp(-dt / 0.18));
+  }
+  const KEY_DIR = {
+    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  };
+  const walkButton = $('#walk-start');
+  const walkPad = $('#walk-pad');
 
   const regionControls = [];
   if (!embedded) {
@@ -198,12 +298,14 @@ function init() {
   renderer.shadowMap.autoUpdate = false;
   setLight('day');
   function updateRotation() {
-    controls.autoRotate = !transition && !reducedMotion.matches && (embedded || rotate.checked);
+    controls.autoRotate =
+      !walk.active && !transition && !reducedMotion.matches && (embedded || rotate.checked);
   }
   reducedMotion.addEventListener('change', updateRotation);
   rotate.addEventListener('change', updateRotation);
 
   function moveTo(preset, instant = reducedMotion.matches) {
+    stopWalk();
     const position = new THREE.Vector3(...preset.camera);
     const target = new THREE.Vector3(...preset.look);
     if (instant) {
@@ -286,8 +388,110 @@ function init() {
   $('#card-close').addEventListener('click', closeCard);
   $('#select-light').addEventListener('change', (event) => setLight(event.target.value));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !card.hidden) closeCard();
+    if (event.key === 'Escape') {
+      if (!card.hidden) closeCard();
+      else if (walk.active) stopWalk();
+      return;
+    }
+    const dir = KEY_DIR[event.code];
+    if (!dir || embedded || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest?.('input, select, textarea, button')) return;
+    event.preventDefault();
+    if (!walk.active) {
+      buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+      selectedRegionId = undefined;
+      startWalk();
+    }
+    walk.held[dir] = true;
   });
+  document.addEventListener('keyup', (event) => {
+    const dir = KEY_DIR[event.code];
+    if (dir) walk.held[dir] = false;
+  });
+  window.addEventListener('blur', () => {
+    for (const key in walk.held) walk.held[key] = false;
+  });
+  walkButton?.addEventListener('click', () => {
+    buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+    selectedRegionId = undefined;
+    if (compact.matches) setPanelCollapsed(true);
+    startWalk();
+  });
+  // 虚拟摇杆：上下为前进后退，左右为转身，推得越远越快，中心有小死区。
+  const knob = $('#walk-knob');
+  let stickPointer = null;
+  function resetStick() {
+    stickPointer = null;
+    walk.axis.x = 0;
+    walk.axis.y = 0;
+    walkPad?.classList.remove('is-held');
+    if (knob) knob.style.transform = '';
+  }
+  function moveStick(event) {
+    const rect = walkPad.getBoundingClientRect();
+    const radius = rect.width / 2 - 14;
+    let dx = event.clientX - (rect.left + rect.width / 2);
+    let dy = event.clientY - (rect.top + rect.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > radius) {
+      dx = (dx / len) * radius;
+      dy = (dy / len) * radius;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const dead = 0.15;
+    const shape = (v) => (Math.abs(v) < dead ? 0 : Math.sign(v) * (Math.abs(v) - dead) / (1 - dead));
+    walk.axis.x = shape(dx / radius);
+    walk.axis.y = shape(-dy / radius);
+  }
+  if (walkPad && knob) {
+    walkPad.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      stickPointer = event.pointerId;
+      walkPad.setPointerCapture?.(event.pointerId);
+      if (!walk.active) {
+        buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+        selectedRegionId = undefined;
+        startWalk();
+      }
+      walkPad.classList.add('is-held');
+      moveStick(event);
+    });
+    walkPad.addEventListener('pointermove', (event) => {
+      if (event.pointerId === stickPointer) moveStick(event);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      walkPad.addEventListener(type, (event) => {
+        if (event.pointerId === stickPointer) resetStick();
+      });
+    walkPad.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  // 步行时按住画面拖动：左右转身，上下抬头低头。
+  let lookDrag = null;
+  const LOOK_SPEED = 0.0025;
+  const PITCH_LIMIT = 1.05;
+  const canvas = renderer.domElement;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!walk.active || lookDrag) return;
+    lookDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    canvas.setPointerCapture?.(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!walk.active || !lookDrag || event.pointerId !== lookDrag.id) return;
+    walk.orbit -= (event.clientX - lookDrag.x) * LOOK_SPEED;
+    walk.pitch = THREE.MathUtils.clamp(
+      walk.pitch + (event.clientY - lookDrag.y) * LOOK_SPEED,
+      -PITCH_LIMIT,
+      PITCH_LIMIT,
+    );
+    lookDrag.x = event.clientX;
+    lookDrag.y = event.clientY;
+    lookAhead();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    canvas.addEventListener(type, (event) => {
+      if (lookDrag && event.pointerId === lookDrag.id) lookDrag = null;
+    });
 
   renderer.domElement.addEventListener('pointerdown', (event) => {
     pointerStart = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null;
@@ -305,7 +509,12 @@ function init() {
   renderer.domElement.addEventListener('pointerup', (event) => {
     const start = pointerStart;
     pointerStart = null;
-    if (embedded || !start || Math.hypot(event.clientX - start[0], event.clientY - start[1]) >= 6)
+    if (
+      walk.active ||
+      embedded ||
+      !start ||
+      Math.hypot(event.clientX - start[0], event.clientY - start[1]) >= 6
+    )
       return;
     const rect = renderer.domElement.getBoundingClientRect();
     mouse.set(
@@ -341,7 +550,8 @@ function init() {
         updateRotation();
       }
     }
-    controls.update(dt);
+    if (walk.active) stepWalk(dt);
+    else controls.update(dt);
     // the opening keeps its own clock so a slow first frame cannot skip it
     if (fold.update(Math.min(elapsed, 0.1))) renderer.shadowMap.needsUpdate = true;
     post.render();

@@ -325,28 +325,29 @@ export function createFarmScene() {
 
   // The site is dry winter grass and worn soil, not a green lawn: the reference
   // footage shows straw-coloured ground with bare earth across the working area.
-  const grass = new THREE.Color('#7ea851');
-  const green = new THREE.Color('#5f8f3c');
-  const dry = new THREE.Color('#b7c96d');
+  // 修剪整齐的绿草坪：底色柔和、深浅变化平缓，只有土路两侧露出泥土。
+  const grass = new THREE.Color('#72b04c');
+  const green = new THREE.Color('#4f9a3a');
+  const dry = new THREE.Color('#8cc05a');
   const dirt = new THREE.Color('#c58b58');
   const tintGround = (x, z) => {
     const patch = Math.sin(x * 0.29 + z * 0.21) * Math.cos(z * 0.35) * 0.5 + 0.5;
-    const detail = Math.sin(x * 2.8 + z * 2.1) * Math.cos(z * 3.3) * 0.11;
-    const worn = Math.sin(x * 0.13 - z * 0.09) * Math.cos(z * 0.11 + x * 0.05) * 0.5 + 0.5;
+    // 只保留比网格间距（约 0.5 m）大得多的起伏，避免顶点采样出成排的明暗条纹。
+    const detail = Math.sin(x * 0.9 + z * 0.7) * Math.cos(z * 0.8 - x * 0.3) * 0.02;
     const nearRoute =
-      1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES) + detail * 4, 0.55, 1.9);
-    const bare = THREE.MathUtils.clamp(nearRoute * 0.95 + (worn - 0.6) * 1.45, 0, 1);
+      1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES), 0.18, 0.5);
+    const bare = THREE.MathUtils.clamp(nearRoute * 0.95, 0, 1);
     return dry
       .clone()
       .lerp(grass, patch * 0.62)
       .lerp(green, (1 - patch) * 0.32)
       .lerp(dirt, bare)
-      .multiplyScalar(0.9 + patch * 0.18 + detail);
+      .multiplyScalar(0.95 + patch * 0.08 + detail);
   };
   // A single deformed surface continuously blends the worn routes into the clearing.
   const ground = new THREE.Mesh(
     groundGeometry(104, 111, 196, 210, -18, terrainY, tintGround),
-    materials.field,
+    materials.ground,
   );
   ground.name = '主土路与步道';
   ground.receiveShadow = true;
@@ -365,7 +366,7 @@ export function createFarmScene() {
       book,
       materials.page,
       0,
-      -0.07 - i * 0.09,
+      -0.12 - i * 0.09,
       -18,
       104.5 - i * 0.06,
       0.085,
@@ -925,22 +926,22 @@ export function createFarmScene() {
       );
     }
   }
-  for (let i = 0; i < 6200; i++) {
+  for (let i = 0; i < 16000; i++) {
     const x = between(-23, 24),
       z = between(-21, 24);
     const route = groundDistance(x, z, ROUTES);
     if (
-      route < 0.95 ||
+      route < 0.32 ||
       (x > 6 && x < 13 && z > -9 && z < -3) ||
       (x > -15.8 && x < -10.1 && z > 9.7 && z < 13.9)
     )
       continue;
-    const s = between(0.035, 0.14) * (x > -5 && x < 4 && z > -6 && z < 10 ? 0.7 : 1.1);
+    const s = between(0.06, 0.15) * (x > -5 && x < 4 && z > -6 && z < 10 ? 0.8 : 1);
     tufts.push(
       item(
         [x, terrainY(x, z) - 0.017, z],
         [s, s * between(0.74, 1.8), s],
-        pick(['#6f9a45', '#89b356', '#5d8a3c', '#a3bd63', '#7fa54c', '#93b25a']),
+        pick(['#5fa040', '#76b84e', '#4f9238', '#86c25a', '#69aa46', '#7fbb52']),
         [0, rng() * 6, 0],
       ),
     );
@@ -979,7 +980,7 @@ export function createFarmScene() {
         r = radius * Math.sqrt(rng());
       const x = cx + Math.cos(angle) * r,
         z = cz + Math.sin(angle) * r;
-      if (groundDistance(x, z, ROUTES) < 1.5) continue;
+      if (groundDistance(x, z, ROUTES) < 0.6) continue;
       const stem = between(0.12, 0.24);
       createFlowerPlant(lawnBeds, {
         kind: 'daisy',
@@ -1001,7 +1002,32 @@ export function createFarmScene() {
     }
   }
   batchFlowers(group, lawnBeds, materials, [0, 0, 0], '草地');
-  batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);
+  // 微风：草根固定，草尖按高度平方摆动；一阵阵的风从西南方向扫过草坪。
+  const wind = { value: 0 };
+  const paperCompile = materials.grass.onBeforeCompile;
+  materials.grass.onBeforeCompile = (shader, renderer) => {
+    paperCompile?.(shader, renderer);
+    shader.uniforms.uWindTime = wind;
+    shader.vertexShader = 'uniform float uWindTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vec3 windRoot = vec3(0.0);
+      #ifdef USE_INSTANCING
+        windRoot = instanceMatrix[3].xyz;
+      #endif
+      float windTip = clamp(position.y, 0.0, 1.0);
+      float gust = sin(uWindTime * 0.9 + windRoot.x * 0.18 + windRoot.z * 0.12) * 0.5 + 0.5;
+      float flutter = sin(uWindTime * 2.3 + windRoot.x * 1.7 + windRoot.z * 1.3);
+      float sway = (gust * 0.7 + flutter * 0.3) * windTip * windTip;
+      transformed.x += sway * 0.18;
+      transformed.z += sway * 0.1;`,
+    );
+  };
+  materials.grass.customProgramCacheKey = () => 'farm-grass-wind';
+  const lawnBlades = batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);
+  lawnBlades.onBeforeRender = () => {
+    wind.value = performance.now() / 1000;
+  };
   batch(group, '围栏木桩与枝干', trunkCardGeometry(), materials.cut, trunks);
   batch(group, '近景阔叶树冠', crownCardGeometry(), materials.cut, crowns);
   batch(group, '针叶林', pineCardGeometry(), materials.cut, needles);

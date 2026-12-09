@@ -60,7 +60,7 @@ body {
 
 .region-fold-button:hover,
 .region-fold-button:focus-visible {
-  outline: 2px solid #395c3e;
+  outline: 2px solid var(--accent, #446f48);
   outline-offset: 2px;
 }
 
@@ -232,7 +232,7 @@ body.embedded .hint-pill {
 }
 
 .panel-toggle:focus-visible {
-  outline: 2px solid #395c3e;
+  outline: 2px solid var(--accent, #446f48);
   outline-offset: 2px;
 }
 
@@ -292,8 +292,8 @@ body.embedded .hint-pill {
 }
 
 .btn-ctrl.active {
-  background: #395c3e;
-  border-color: #395c3e;
+  background: var(--accent, #446f48);
+  border-color: var(--accent, #446f48);
   color: #ffffff;
   font-weight: 600;
 }
@@ -349,7 +349,7 @@ body.embedded .hint-pill {
 
 .toggle-label input {
   cursor: pointer;
-  accent-color: #395c3e;
+  accent-color: var(--accent, #446f48);
 }
 .toggle-label select {
   background: #f1f4ed;
@@ -417,6 +417,56 @@ body.embedded .hint-pill {
   line-height: 1.65;
   font-size: 14px;
 }
+
+/* 步行虚拟方向键：触屏设备或步行模式下显示 */
+.walk-pad {
+  position: absolute;
+  right: calc(20px + env(safe-area-inset-right));
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  z-index: 9;
+  display: none;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  touch-action: none;
+  -webkit-user-select: none;
+}
+.walk-knob {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #c9d6c2;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+  pointer-events: none;
+  transition: transform 0.12s ease-out;
+  display: grid;
+  place-items: center;
+}
+.walk-duck {
+  width: 50px;
+  height: 50px;
+  display: block;
+  transition: transform 0.12s ease-out;
+}
+.walk-pad.is-held .walk-knob {
+  background: #dfeedd;
+  transition: none;
+}
+.walk-pad.is-held .walk-duck {
+  transform: scale(1.1);
+}
+body.walking .walk-pad { display: grid; }
+@media (pointer: coarse) {
+  body:not(.embedded) .walk-pad { display: grid; }
+}
+body.embedded .walk-pad { display: none !important; }
 
 /* 底部操作提示 */
 .hint-pill {
@@ -499,6 +549,10 @@ body.embedded .hint-pill {
   }
   .hint-pill {
     display: none;
+  }
+  .walk-pad {
+    right: var(--mobile-right);
+    bottom: var(--mobile-bottom);
   }
 }
 

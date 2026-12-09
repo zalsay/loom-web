@@ -47,6 +47,9 @@
           <button type="button" class="btn-ctrl" data-view="plan" aria-pressed="false">
             从上面看
           </button>
+          <button type="button" class="btn-ctrl walk-start" id="walk-start" aria-pressed="false">
+            从木门走进去
+          </button>
         </div>
         <div class="section-label">想去哪里？</div>
         <div class="landmark-buttons" id="farm-landmarks"></div>
@@ -80,7 +83,18 @@
       </div>
       <p id="card-description"></p>
     </section>
-    <p class="hint-pill">拖动换个角度 · 滚动拉近 · 点击地标</p>
+    <div class="walk-pad" id="walk-pad" role="application" aria-label="步行摇杆：上下前进后退，左右转身">
+      <div class="walk-knob" id="walk-knob">
+        <svg class="walk-duck" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+          <rect x="4" y="12" width="48" height="28" rx="14" fill="#f1efe8" stroke="#cfd3cc" stroke-width="1" />
+          <rect x="11" y="16" width="34" height="20" rx="9" fill="#23262a" />
+          <circle cx="28" cy="26" r="6.5" fill="none" stroke="#f6c33a" stroke-width="4" />
+          <circle cx="39" cy="21" r="1.6" fill="#3fbf6a" />
+          <rect x="9" y="38" width="38" height="6" rx="3" fill="#f0722e" />
+        </svg>
+      </div>
+    </div>
+    <p class="hint-pill">拖动换个角度 · 滚动拉近 · 点击地标 · 方向键从木门步行</p>
     <script type="module" src="./js/farm.js"></script>
   </body>
 </html>

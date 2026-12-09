@@ -43,7 +43,9 @@ void main() {
     float len = length( d );
     occlusion += max( 0.0, dot( n, d ) / max( len, 1e-4 ) - 0.14 ) * smoothstep( uAo.x * 2.6, uAo.x * 0.4, len );
   }
-  float ao = 1.0 - clamp( occlusion / 10.0 * uAo.y, 0.0, 1.0 );
+  // 远处深度精度不够，AO 会量化成条纹，所以随距离淡出。
+  float aoFade = 1.0 - smoothstep( 15.0, 40.0, dist );
+  float ao = 1.0 - clamp( occlusion / 10.0 * uAo.y * aoFade, 0.0, 1.0 );
   gl_FragColor = vec4( ao, ao, ao, 1.0 );
 }
 `;
@@ -79,11 +81,16 @@ void main() {
   // the pale core of a cut card shows where this pixel sits on a depth silhouette
   vec2 ox = vec2( uTexel.x * 1.5, 0.0 );
   vec2 oy = vec2( 0.0, uTexel.y * 1.5 );
-  float far = max(
-    max( viewDist( texture2D( tDepth, vUv - ox ).r ), viewDist( texture2D( tDepth, vUv + ox ).r ) ),
-    max( viewDist( texture2D( tDepth, vUv - oy ).r ), viewDist( texture2D( tDepth, vUv + oy ).r ) ) );
-  float step0 = 0.004 * dist;
-  float rim = smoothstep( step0, step0 * 2.6, far - dist ) * abs( uLens.w );
+  // 二阶差分：平面（包括贴地远看的草坪）上深度线性变化，结果接近 0，
+  // 只有真正的轮廓（当前像素比两侧平均更近）才会被描亮，远处不再出现成排条纹。
+  float lapX = 0.5 * ( viewDist( texture2D( tDepth, vUv - ox ).r ) + viewDist( texture2D( tDepth, vUv + ox ).r ) ) - dist;
+  float lapY = 0.5 * ( viewDist( texture2D( tDepth, vUv - oy ).r ) + viewDist( texture2D( tDepth, vUv + oy ).r ) ) - dist;
+  float edge = max( lapX, lapY );
+  // 远处深度精度不够，二阶差分也会偶尔超过阈值形成零星白线：
+  // 阈值随距离放大，并在 20–40 m 之间把描边淡出。
+  float step0 = 0.004 * dist * ( 1.0 + dist * 0.05 );
+  float rimFade = 1.0 - smoothstep( 20.0, 40.0, dist );
+  float rim = smoothstep( step0, step0 * 2.6, edge ) * abs( uLens.w ) * rimFade;
   if ( rim > 0.0 ) {
     float brightest = max( col.r, max( col.g, col.b ) );
     vec3 target = uLens.w < 0.0
