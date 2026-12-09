@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { farmSurface, farmLeafGeometry, farmInstances, farmRod } from './farm-surfaces.js';
+import { farmSurface, farmLeafGeometry, farmInstances, farmRod } from './garden-surfaces.js';
 import { paperMaterial } from './paper.js';
-import { createReferenceModelSet } from './farm-reference-models.js';
+import { createReferenceModelSet } from './garden-reference-models.js';
 import {
   batchFlowers,
   createFlowerBeds,
   createFlowerGarden,
   createFlowerPlant,
-} from './farm-flowers.js';
-import { FARM_REFERENCE_AREAS, PET_YARD_AT, PET_YARD_GATE } from './farm-reference-layout.js';
+} from './garden-flowers.js';
+import { FARM_REFERENCE_AREAS, PET_YARD_AT, PET_YARD_GATE } from './garden-reference-layout.js';
 
 // Positions are inferred from the walk-through in ai-studio/gardon.mp4, not survey coordinates.
 export const FARM_CONFIG = {

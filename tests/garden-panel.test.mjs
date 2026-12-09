@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../web/garden.html', import.meta.url), 'utf8');
-const css = await readFile(new URL('../web/farm.css', import.meta.url), 'utf8');
-const script = await readFile(new URL('../web/js/farm.js', import.meta.url), 'utf8');
+const css = await readFile(new URL('../web/garden.css', import.meta.url), 'utf8');
+const script = await readFile(new URL('../web/js/garden.js', import.meta.url), 'utf8');
 
 test('the farm guide panel ships collapsed behind an accessible toggle', () => {
   assert.match(html, /class="hud-panel is-collapsed" id="farm-panel"/);

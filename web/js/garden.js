@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createFarmScene, FARM_CONFIG } from '../scene/farm-scene.js';
-import { createFoldBook } from '../scene/farm-fold.js';
+import { createFarmScene, FARM_CONFIG } from '../scene/garden-scene.js';
+import { createFoldBook } from '../scene/garden-fold.js';
 import { createMicroduck } from '../scene/microduck.js';
 import { createPaperPost } from './paper-post.js';
 

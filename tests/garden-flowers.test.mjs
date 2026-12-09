@@ -13,8 +13,8 @@ register(
 );
 
 const THREE = await import('three');
-const { createFarmScene } = await import('../web/scene/farm-scene.js');
-const { flowerGeometries } = await import('../web/scene/farm-flowers.js');
+const { createFarmScene } = await import('../web/scene/garden-scene.js');
+const { flowerGeometries } = await import('../web/scene/garden-flowers.js');
 
 function dispose(farm) {
   const resources = new Set(Object.values(farm.materials));

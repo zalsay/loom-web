@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { farmInstances, farmLeafGeometry, farmSurface } from './farm-surfaces.js';
+import { farmInstances, farmLeafGeometry, farmSurface } from './garden-surfaces.js';
 import { paperMaterial } from './paper.js';
 
 // Model coordinates are local: +Z faces the viewer and y=0 is the footing.

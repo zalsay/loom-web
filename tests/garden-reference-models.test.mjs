@@ -14,7 +14,7 @@ register(
 
 const THREE = await import('three');
 const { REFERENCE_MODEL_LABELS, createReferenceModelSet } = await import(
-  '../web/scene/farm-reference-models.js'
+  '../web/scene/garden-reference-models.js'
 );
 
 test('each model can be constructed without the farm scene or a DOM', () => {

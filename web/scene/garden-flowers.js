@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { farmInstances, farmLeafGeometry } from './farm-surfaces.js';
+import { farmInstances, farmLeafGeometry } from './garden-surfaces.js';
 
 // Flowers are built one bloom at a time: a ring of cupped petals, a pollen core,
 // a stem and a few leaves. The footage shows dense mounds of small white and

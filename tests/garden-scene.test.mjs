@@ -13,9 +13,9 @@ register(
 );
 
 const THREE = await import('three');
-const { createFarmScene, FARM_CONFIG } = await import('../web/scene/farm-scene.js');
-const { FARM_REFERENCE_AREAS } = await import('../web/scene/farm-reference-layout.js');
-const { createFoldBook } = await import('../web/scene/farm-fold.js');
+const { createFarmScene, FARM_CONFIG } = await import('../web/scene/garden-scene.js');
+const { FARM_REFERENCE_AREAS } = await import('../web/scene/garden-reference-layout.js');
+const { createFoldBook } = await import('../web/scene/garden-fold.js');
 
 function dispose(farm) {
   const resources = new Set(Object.values(farm.materials));
