@@ -5,3 +5,4 @@ package-lock.json
 web/scene/panda/
 # Bundles Three.js for offline use, so it is vendored code rather than hand-written source.
 docs/lab/wooden-crawler-wiring.html
+**/.runtime/

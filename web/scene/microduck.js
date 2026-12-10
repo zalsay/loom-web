@@ -36,7 +36,12 @@ export function createMicroduck() {
 
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.32, 14).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, depthWrite: false }),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+    }),
   );
   shadow.position.y = 0.012;
   root.add(shadow);
@@ -54,7 +59,8 @@ export function createMicroduck() {
     for (const [name, m] of Object.entries(manifest.meshes)) {
       const q = new Int16Array(buffer, m.offset, m.count);
       const p = new Float32Array(m.count);
-      for (let i = 0; i < m.count; i++) p[i] = ((q[i] + 32768) / 65535) * m.size[i % 3] + m.min[i % 3];
+      for (let i = 0; i < m.count; i++)
+        p[i] = ((q[i] + 32768) / 65535) * m.size[i % 3] + m.min[i % 3];
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(p, 3));
       g.computeVertexNormals();

@@ -334,8 +334,7 @@ export function createFarmScene() {
     const patch = Math.sin(x * 0.29 + z * 0.21) * Math.cos(z * 0.35) * 0.5 + 0.5;
     // 只保留比网格间距（约 0.5 m）大得多的起伏，避免顶点采样出成排的明暗条纹。
     const detail = Math.sin(x * 0.9 + z * 0.7) * Math.cos(z * 0.8 - x * 0.3) * 0.02;
-    const nearRoute =
-      1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES), 0.18, 0.5);
+    const nearRoute = 1 - THREE.MathUtils.smoothstep(groundDistance(x, z, ROUTES), 0.18, 0.5);
     const bare = THREE.MathUtils.clamp(nearRoute * 0.95, 0, 1);
     return dry
       .clone()
@@ -1008,9 +1007,11 @@ export function createFarmScene() {
   materials.grass.onBeforeCompile = (shader, renderer) => {
     paperCompile?.(shader, renderer);
     shader.uniforms.uWindTime = wind;
-    shader.vertexShader = 'uniform float uWindTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.vertexShader =
+      'uniform float uWindTime;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
       vec3 windRoot = vec3(0.0);
       #ifdef USE_INSTANCING
         windRoot = instanceMatrix[3].xyz;
@@ -1021,7 +1022,7 @@ export function createFarmScene() {
       float sway = (gust * 0.7 + flutter * 0.3) * windTip * windTip;
       transformed.x += sway * 0.18;
       transformed.z += sway * 0.1;`,
-    );
+      );
   };
   materials.grass.customProgramCacheKey = () => 'farm-grass-wind';
   const lawnBlades = batch(group, '草地与路边杂草', grassGeo, materials.grass, tufts, false);

@@ -326,7 +326,8 @@ const heroSlides = [
     primaryHref: './garden.html',
     secondaryText: '逛逛织界实验室',
     secondaryHref: './world.html',
-    footnote: '从实拍里的小路走进织界 · 漫花园。<br /><span>场地按视频重建，距离和尺寸为近似值。</span>',
+    footnote:
+      '从实拍里的小路走进织界 · 漫花园。<br /><span>场地按视频重建，距离和尺寸为近似值。</span>',
     topline: '织界 · 漫花园',
     worldCoord: '来织界 · 漫花园看一看。',
     worldSublinkText: '沿小路去逛逛 ↗',

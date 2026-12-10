@@ -219,8 +219,14 @@ function init() {
     lookAhead(1 - Math.exp(-dt / 0.18));
   }
   const KEY_DIR = {
-    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    ArrowUp: 'up',
+    KeyW: 'up',
+    ArrowDown: 'down',
+    KeyS: 'down',
+    ArrowLeft: 'left',
+    KeyA: 'left',
+    ArrowRight: 'right',
+    KeyD: 'right',
   };
   const walkButton = $('#walk-start');
   const walkPad = $('#walk-pad');
@@ -398,7 +404,10 @@ function init() {
     if (event.target.closest?.('input, select, textarea, button')) return;
     event.preventDefault();
     if (!walk.active) {
-      buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+      buttons.forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-pressed', 'false');
+      });
       selectedRegionId = undefined;
       startWalk();
     }
@@ -412,7 +421,10 @@ function init() {
     for (const key in walk.held) walk.held[key] = false;
   });
   walkButton?.addEventListener('click', () => {
-    buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+    buttons.forEach((b) => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+    });
     selectedRegionId = undefined;
     if (compact.matches) setPanelCollapsed(true);
     startWalk();
@@ -439,7 +451,8 @@ function init() {
     }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
     const dead = 0.15;
-    const shape = (v) => (Math.abs(v) < dead ? 0 : Math.sign(v) * (Math.abs(v) - dead) / (1 - dead));
+    const shape = (v) =>
+      Math.abs(v) < dead ? 0 : (Math.sign(v) * (Math.abs(v) - dead)) / (1 - dead);
     walk.axis.x = shape(dx / radius);
     walk.axis.y = shape(-dy / radius);
   }
@@ -449,7 +462,10 @@ function init() {
       stickPointer = event.pointerId;
       walkPad.setPointerCapture?.(event.pointerId);
       if (!walk.active) {
-        buttons.forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); });
+        buttons.forEach((b) => {
+          b.classList.remove('active');
+          b.setAttribute('aria-pressed', 'false');
+        });
         selectedRegionId = undefined;
         startWalk();
       }

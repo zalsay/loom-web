@@ -462,11 +462,17 @@ body.embedded .hint-pill {
 .walk-pad.is-held .walk-duck {
   transform: scale(1.1);
 }
-body.walking .walk-pad { display: grid; }
-@media (pointer: coarse) {
-  body:not(.embedded) .walk-pad { display: grid; }
+body.walking .walk-pad {
+  display: grid;
 }
-body.embedded .walk-pad { display: none !important; }
+@media (pointer: coarse) {
+  body:not(.embedded) .walk-pad {
+    display: grid;
+  }
+}
+body.embedded .walk-pad {
+  display: none !important;
+}
 
 /* 底部操作提示 */
 .hint-pill {
