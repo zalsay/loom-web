@@ -77,7 +77,7 @@ index bfe9241..66bae6f 100644
      } else {
          ESP_LOGW(TAG, "skip boot checklist/book sync/wifi-loc: network not ready");
 diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
-index 210f7bc..ebe7065 100644
+index 210f7bc..7194e79 100644
 --- a/main/audio/audio_service.cc
 +++ b/main/audio/audio_service.cc
 @@ -1,7 +1,10 @@
@@ -131,7 +131,7 @@ index 210f7bc..ebe7065 100644
          audio_encode_queue_.clear();
          audio_decode_queue_.clear();
          audio_playback_queue_.clear();
-@@ -253,22 +271,232 @@ void AudioService::Stop() {
+@@ -253,22 +271,250 @@ void AudioService::Stop() {
      }
  }
  
@@ -250,14 +250,8 @@ index 210f7bc..ebe7065 100644
 +    uint32_t epoch;
 +    {
 +        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
-+        if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
-+            return LocalPcmResult::Busy;
-+        }
-+        // The SILK downsampler accepts 24 kHz input and these native rates.
-+        const int rate = codec_->output_sample_rate();
-+        if (codec_->output_channels() != 1 || (rate != 8000 && rate != 12000 && rate != 16000 && rate != 24000)) {
-+            return LocalPcmResult::Invalid;
-+        }
++        const auto check = CheckLocalPlaybackLocked();
++        if (check != LocalPcmResult::Ok) return check;
 +        epoch = local_reply_epoch_;
 +    }
 +    LocalPcm copy(static_cast<int16_t*>(heap_caps_malloc(bytes, kPsrCaps)));
@@ -272,15 +266,39 @@ index 210f7bc..ebe7065 100644
 +    if (epoch != local_reply_epoch_) {
 +        return LocalPcmResult::Cancelled;
 +    }
++    const auto check = CheckLocalPlaybackLocked();
++    if (check != LocalPcmResult::Ok) return check;
++    QueueLocalPlaybackLocked(std::move(copy), bytes);
++    return LocalPcmResult::Ok;
++}
++
++AudioService::LocalPcmResult AudioService::PlayLocalPcm(LocalPcm pcm, size_t bytes) {
++    if (!pcm || !bytes || bytes > kLocalPlaybackMaxBytes || (bytes & 1)) return LocalPcmResult::Invalid;
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    const auto check = CheckLocalPlaybackLocked();
++    if (check != LocalPcmResult::Ok) return check;
++    QueueLocalPlaybackLocked(std::move(pcm), bytes);
++    return LocalPcmResult::Ok;
++}
++
++AudioService::LocalPcmResult AudioService::CheckLocalPlaybackLocked() const {
 +    if (!CanStartLocalPcmLocked() || local_capture_state_ == LocalCaptureState::Ready) {
 +        return LocalPcmResult::Busy;
 +    }
++    // The SILK downsampler accepts 24 kHz input and these native rates.
++    const int rate = codec_->output_sample_rate();
++    if (codec_->output_channels() != 1 || (rate != 8000 && rate != 12000 && rate != 16000 && rate != 24000)) {
++        return LocalPcmResult::Invalid;
++    }
++    return LocalPcmResult::Ok;
++}
++
++void AudioService::QueueLocalPlaybackLocked(LocalPcm pcm, size_t bytes) {
 +    ++local_reply_epoch_;
-+    local_reply_ = std::move(copy);
++    local_reply_ = std::move(pcm);
 +    local_reply_samples_ = bytes / 2;
 +    local_reply_offset_ = 0;
 +    audio_queue_cv_.notify_all();
-+    return LocalPcmResult::Ok;
 +}
 +
 +bool AudioService::IsLocalPlaying() {
@@ -373,7 +391,7 @@ index 210f7bc..ebe7065 100644
          if (codec_->input_channels() == 2) {
              auto mic_channel = std::vector<int16_t>(data.size() / 2);
              auto reference_channel = std::vector<int16_t>(data.size() / 2);
-@@ -290,39 +518,72 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
+@@ -290,39 +536,72 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
              input_resampler_.Process(data.data(), data.size(), resampled.data());
              data = std::move(resampled);
          }
@@ -462,7 +480,7 @@ index 210f7bc..ebe7065 100644
              vTaskDelay(pdMS_TO_TICKS(120));
              continue;
          }
-@@ -374,46 +635,133 @@ void AudioService::AudioInputTask() {
+@@ -374,46 +653,133 @@ void AudioService::AudioInputTask() {
              }
          }
  
@@ -611,7 +629,7 @@ index 210f7bc..ebe7065 100644
      ESP_LOGW(TAG, "Audio output task stopped");
  }
  
-@@ -433,6 +781,7 @@ void AudioService::OpusCodecTask() {
+@@ -433,6 +799,7 @@ void AudioService::OpusCodecTask() {
          if (!audio_decode_queue_.empty() && audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE) {
              auto packet = std::move(audio_decode_queue_.front());
              audio_decode_queue_.pop_front();
@@ -619,7 +637,7 @@ index 210f7bc..ebe7065 100644
              audio_queue_cv_.notify_all();
              lock.unlock();
  
-@@ -457,6 +806,7 @@ void AudioService::OpusCodecTask() {
+@@ -457,6 +824,7 @@ void AudioService::OpusCodecTask() {
                  ESP_LOGE(TAG, "Failed to decode audio");
                  lock.lock();
              }
@@ -627,7 +645,7 @@ index 210f7bc..ebe7065 100644
              debug_statistics_.decode_count++;
          }
          
-@@ -546,13 +896,22 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
+@@ -546,13 +914,22 @@ void AudioService::PushTaskToEncodeQueue(AudioTaskType type, std::vector<int16_t
  
  bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait) {
      std::unique_lock<std::mutex> lock(audio_queue_mutex_);
@@ -651,7 +669,7 @@ index 210f7bc..ebe7065 100644
      audio_decode_queue_.push_back(std::move(packet));
      audio_queue_cv_.notify_all();
      return true;
-@@ -594,15 +953,17 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+@@ -594,15 +971,17 @@ void AudioService::EnableWakeWordDetection(bool enable) {
  
      ESP_LOGD(TAG, "%s wake word detection", enable ? "Enabling" : "Disabling");
      if (enable) {
@@ -670,7 +688,7 @@ index 210f7bc..ebe7065 100644
      } else {
          wake_word_->Stop();
          xEventGroupClearBits(event_group_, AS_EVENT_WAKE_WORD_RUNNING);
-@@ -612,6 +973,7 @@ void AudioService::EnableWakeWordDetection(bool enable) {
+@@ -612,6 +991,7 @@ void AudioService::EnableWakeWordDetection(bool enable) {
  void AudioService::EnableVoiceProcessing(bool enable) {
      ESP_LOGD(TAG, "%s voice processing", enable ? "Enabling" : "Disabling");
      if (enable) {
@@ -678,7 +696,7 @@ index 210f7bc..ebe7065 100644
          if (!audio_processor_initialized_) {
              audio_processor_->Initialize(codec_, OPUS_FRAME_DURATION_MS, models_list_);
              audio_processor_initialized_ = true;
-@@ -621,7 +983,7 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+@@ -621,7 +1001,7 @@ void AudioService::EnableVoiceProcessing(bool enable) {
          ResetDecoder();
          audio_input_need_warmup_ = true;
          audio_processor_->Start();
@@ -687,7 +705,7 @@ index 210f7bc..ebe7065 100644
      } else {
          audio_processor_->Stop();
          xEventGroupClearBits(event_group_, AS_EVENT_AUDIO_PROCESSOR_RUNNING);
-@@ -630,12 +992,16 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+@@ -630,12 +1010,16 @@ void AudioService::EnableVoiceProcessing(bool enable) {
  
  void AudioService::EnableAudioTesting(bool enable) {
      ESP_LOGI(TAG, "%s audio testing", enable ? "Enabling" : "Disabling");
@@ -705,7 +723,7 @@ index 210f7bc..ebe7065 100644
          audio_decode_queue_ = std::move(audio_testing_queue_);
          audio_queue_cv_.notify_all();
      }
-@@ -656,12 +1022,7 @@ void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
+@@ -656,12 +1040,7 @@ void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) {
  }
  
  void AudioService::PlaySound(const std::string_view& ogg) {
@@ -719,7 +737,7 @@ index 210f7bc..ebe7065 100644
      const uint8_t* buf = reinterpret_cast<const uint8_t*>(ogg.data());
      size_t size = ogg.size();
      size_t offset = 0;
-@@ -747,16 +1108,22 @@ void AudioService::PlaySound(const std::string_view& ogg) {
+@@ -747,16 +1126,22 @@ void AudioService::PlaySound(const std::string_view& ogg) {
              packet->frame_duration = 60;
              packet->payload.resize(pkt_len);
              std::memcpy(packet->payload.data(), pkt_ptr, pkt_len);
@@ -744,7 +762,7 @@ index 210f7bc..ebe7065 100644
  }
  
  void AudioService::ResetDecoder() {
-@@ -783,13 +1150,17 @@ void AudioService::FlushQueues() {
+@@ -783,13 +1168,17 @@ void AudioService::FlushQueues() {
  }
  
  void AudioService::CheckAndUpdateAudioPowerState() {
@@ -765,7 +783,7 @@ index 210f7bc..ebe7065 100644
      }
      if (!codec_->input_enabled() && !codec_->output_enabled()) {
 diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
-index c0ce07f..c85bb82 100644
+index c0ce07f..b849c4e 100644
 --- a/main/audio/audio_service.h
 +++ b/main/audio/audio_service.h
 @@ -1,6 +1,9 @@
@@ -778,7 +796,7 @@ index c0ce07f..c85bb82 100644
  #include <memory>
  #include <deque>
  #include <condition_variable>
-@@ -113,6 +116,29 @@ public:
+@@ -113,6 +116,30 @@ public:
      void PlaySound(const std::string_view& ogg);
      void SetModelsList(srmodel_list_t* models_list);
  
@@ -802,13 +820,14 @@ index c0ce07f..c85bb82 100644
 +    bool IsLocalCapturing();
 +    LocalPcmResult TakeLocalCapture(LocalCapture& capture);
 +    LocalPcmResult PlayLocalPcm(const uint8_t* pcm16le, size_t bytes);
++    LocalPcmResult PlayLocalPcm(LocalPcm pcm, size_t bytes);  // Transfer native PCM16 in PSRAM.
 +    bool IsLocalPlaying();
 +    void CancelLocalPcm();
 +
  private:
      // opus_codec: large stack in PSRAM (wake_word encode pattern); TCB in INTERNAL.
      static constexpr size_t kOpusCodecStackWords = 2048 * 13;
-@@ -150,13 +176,45 @@ private:
+@@ -150,13 +177,47 @@ private:
      bool wake_word_initialized_ = false;
      bool audio_processor_initialized_ = false;
      bool voice_detected_ = false;
@@ -846,6 +865,8 @@ index c0ce07f..c85bb82 100644
      std::chrono::steady_clock::time_point last_output_time_;
  
 +    bool CanStartLocalPcmLocked() const;
++    LocalPcmResult CheckLocalPlaybackLocked() const;
++    void QueueLocalPlaybackLocked(LocalPcm pcm, size_t bytes);
 +    void FinishLocalCaptureLocked(LocalCaptureState state);
 +    bool CheckLocalHoldingLocked();
 +    void CancelLocalPcmLocked();
@@ -1267,10 +1288,10 @@ index 0000000..a55c6fa
 +#endif  // G_TEACHER_AUDIO_H
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.cc b/main/display/screen/home_screen/g_teacher_dr01.cc
 new file mode 100644
-index 0000000..b19c915
+index 0000000..474fd1a
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.cc
-@@ -0,0 +1,759 @@
+@@ -0,0 +1,813 @@
 +#include "g_teacher_dr01.h"
 +
 +#include <cstdlib>
@@ -1537,7 +1558,9 @@ index 0000000..b19c915
 +    "{\"audio_model\":\"%s\",\"audio_format\":\"opus\","
 +    "\"instructions\":\"你是 G 老师。用简洁自然的中文，只给一个现在可以尝试的小步骤。"
 +    "如果信息不足，只问一个简短的问题。不要调用任何工具，也不要声称已经操作设备。\","
-+    "\"input\":[],"
++    "\"input\":[";
++constexpr char kJsonAfterInput[] =
++    "],"
 +    "\"tools\":[{\"type\":\"function\",\"name\":\"device_status\","
 +    "\"description\":\"读取设备当前模式和开机时间，无参数，无副作用。\","
 +    "\"parameters\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}],"
@@ -1554,7 +1577,34 @@ index 0000000..b19c915
 +constexpr int64_t kReplyUs = 82500000; // Server's 75 s processing budget plus envelope delivery.
 +constexpr size_t kReadSlice = 8192;
 +
-+static_assert(sizeof(kJsonPrefix) + 64 + sizeof(kJsonSuffix) <= 24 * 1024);
++constexpr std::string_view kUserMessage = R"({"role":"user","content":")";
++constexpr std::string_view kAssistantMessage = R"({"role":"assistant","content":")";
++constexpr size_t kMessageOverhead = kUserMessage.size() + kAssistantMessage.size() + 6;
++constexpr size_t kMaxJsonPrefix = sizeof(kJsonPrefix) + 64 + sizeof(kJsonAfterInput) +
++    kMaxContextTurns * (2 * (kMaxTranscriptBytes + kMaxReplyBytes) + kMessageOverhead);
++static_assert(kMaxJsonPrefix + sizeof(kJsonSuffix) <= 24 * 1024); // Server's non-audio JSON limit.
++
++bool ValidContextText(std::string_view text, size_t max_bytes) {
++    return !text.empty() && text.size() <= max_bytes &&
++           ValidUtf8(reinterpret_cast<const uint8_t*>(text.data()), text.size(), true);
++}
++
++char* WriteContextMessage(char* out, std::string_view opening, std::string_view text) {
++    std::memcpy(out, opening.data(), opening.size());
++    out += opening.size();
++    for (char c : text) {
++        if (c == '"' || c == '\\' || c == '\n' || c == '\t') {
++            *out++ = '\\';
++            if (c == '\n') c = 'n';
++            if (c == '\t') c = 't';
++        }
++        *out++ = c;
++    }
++    *out++ = '"';
++    *out++ = '}';
++    return out;
++}
++
 +bool ValidOpus(const uint8_t* data, size_t size) {
 +    if (!data || size == 0 || size > kOpusMaxBytes) return false;
 +    for (size_t frames = 0; size != 0; ++frames) {
@@ -1618,10 +1668,12 @@ index 0000000..b19c915
 +    Buffer(size_t size, uint32_t caps) : size_(size), data_(static_cast<uint8_t*>(heap_caps_malloc(size, caps))) {}
 +    Buffer(const Buffer&) = delete;
 +    Buffer& operator=(const Buffer&) = delete;
-+    ~Buffer() {
++    ~Buffer() { Reset(); }
++    void Reset() {
 +        if (data_) {
 +            Wipe(data_, size_);
 +            heap_caps_free(data_);
++            data_ = nullptr;
 +        }
 +    }
 +    uint8_t* data() const { return data_; }
@@ -1931,16 +1983,38 @@ index 0000000..b19c915
 +        !ValidOpus(request.opus, request.opus_size)) {
 +        return Error::kInvalidRequest;
 +    }
++    if (request.context_count > kMaxContextTurns || (request.context_count && !request.context)) {
++        return Error::kInvalidRequest;
++    }
++    size_t prefix_capacity = sizeof(kJsonPrefix) + 64 + sizeof(kJsonAfterInput);
++    for (size_t i = 0; i < request.context_count; ++i) {
++        const auto& turn = request.context[i];
++        if (!ValidContextText(turn.user, kMaxTranscriptBytes) || !ValidContextText(turn.assistant, kMaxReplyBytes)) {
++            return Error::kInvalidRequest;
++        }
++        prefix_capacity += 2 * (turn.user.size() + turn.assistant.size()) + kMessageOverhead;
++    }
++    // Leave internal RAM for TLS. This temporary text buffer is released after upload.
++    Buffer json_prefix(prefix_capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++    if (!json_prefix.data()) return Error::kOutOfMemory;
++    auto* prefix_start = reinterpret_cast<char*>(json_prefix.data());
++    const int prefix_head = std::snprintf(prefix_start, prefix_capacity, kJsonPrefix, request.audio_model);
++    if (prefix_head < 0 || static_cast<size_t>(prefix_head) >= prefix_capacity) return Error::kInvalidRequest;
++    auto* tail = prefix_start + prefix_head;
++    for (size_t i = 0; i < request.context_count; ++i) {
++        if (i) *tail++ = ',';
++        const auto& turn = request.context[i];
++        tail = WriteContextMessage(tail, kUserMessage, turn.user);
++        *tail++ = ',';
++        tail = WriteContextMessage(tail, kAssistantMessage, turn.assistant);
++    }
++    std::memcpy(tail, kJsonAfterInput, sizeof(kJsonAfterInput) - 1);
++    const size_t prefix = static_cast<size_t>(tail - prefix_start) + sizeof(kJsonAfterInput) - 1;
 +    Buffer scratch(kScratchBytes, MALLOC_CAP_8BIT);
 +    if (!scratch.data()) {
 +        return Error::kOutOfMemory;
 +    }
 +    auto* buffer = reinterpret_cast<char*>(scratch.data());
-+    std::array<char, sizeof(kJsonPrefix) + 64> json_prefix{};
-+    const int prefix = std::snprintf(json_prefix.data(), json_prefix.size(), kJsonPrefix, request.audio_model);
-+    if (prefix < 0 || static_cast<size_t>(prefix) >= json_prefix.size()) {
-+        return Error::kInvalidRequest;
-+    }
 +    char uuid[37];
 +    NewUuid(uuid);
 +    const size_t encoded_length = 4 * ((request.opus_size + 2) / 3);
@@ -1959,9 +2033,10 @@ index 0000000..b19c915
 +        return e;
 +    }
 +    Wipe(buffer, static_cast<size_t>(headers));
-+    if (auto e = connection.Write(json_prefix.data(), prefix); e != Error::kOk) {
++    if (auto e = connection.Write(prefix_start, prefix); e != Error::kOk) {
 +        return e;
 +    }
++    json_prefix.Reset();
 +    for (size_t i = 0; i < request.opus_size;) {
 +        if (auto e = connection.Check(); e != Error::kOk) {
 +            return e;
@@ -2032,14 +2107,15 @@ index 0000000..b19c915
 +} // namespace g_teacher_dr01
 diff --git a/main/display/screen/home_screen/g_teacher_dr01.h b/main/display/screen/home_screen/g_teacher_dr01.h
 new file mode 100644
-index 0000000..514b7f7
+index 0000000..f77fbc5
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_dr01.h
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,103 @@
 +#pragma once
 +
 +#include <cstddef>
 +#include <cstdint>
++#include <string_view>
 +
 +namespace g_teacher_dr01 {
 +
@@ -2074,6 +2150,12 @@ index 0000000..514b7f7
 +    kServiceUnavailable,
 +};
 +
++inline constexpr size_t kMaxContextTurns = 3; // DR01 accepts six historical messages.
++struct ContextTurn {
++    std::string_view user;
++    std::string_view assistant;
++};
++
 +struct Request {
 +    const char* device_key = nullptr;  // 64 lowercase hex digits; never a pairing code or user token.
 +    const uint8_t* opus = nullptr;     // Repeated [big-endian uint16 length][60 ms mono Opus packet].
@@ -2081,6 +2163,8 @@ index 0000000..514b7f7
 +    bool (*is_cancelled)(void*) = nullptr;
 +    void* cancel_context = nullptr;
 +    const char* audio_model = nullptr; // Exact enabled alias, 1–64 ASCII [A-Za-z0-9._-], initial alphanumeric.
++    const ContextTurn* context = nullptr; // Previous completed turns, oldest first.
++    size_t context_count = 0;
 +};
 +
 +class Response {
@@ -2132,10 +2216,10 @@ index 0000000..514b7f7
 +} // namespace g_teacher_dr01
 diff --git a/main/display/screen/home_screen/g_teacher_history.cc b/main/display/screen/home_screen/g_teacher_history.cc
 new file mode 100644
-index 0000000..d023838
+index 0000000..cfcb188
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_history.cc
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,272 @@
 +#include "g_teacher_history.h"
 +
 +#include <algorithm>
@@ -2170,6 +2254,12 @@ index 0000000..d023838
 +    return len > 0 && static_cast<size_t>(len) < sizeof(path);
 +}
 +
++bool PcmPath(char (&path)[96], const char* directory, uint32_t serial) {
++    const int len = snprintf(path, sizeof(path), "%s/audio%02u.pcm", directory,
++                             static_cast<unsigned>(serial % (kMaxTurns + 1)));
++    return len > 0 && static_cast<size_t>(len) < sizeof(path);
++}
++
 +uint32_t Digest(const Header& h, const Turn* turns) {
 +    uint32_t hash = 2166136261u;
 +    auto feed = [&hash](const void* p, size_t len) {
@@ -2194,7 +2284,7 @@ index 0000000..d023838
 +    if (!file) return errno == ENOENT ? ReadResult::Missing : ReadResult::IoError;
 +    Header h{};
 +    bool ok = fread(&h, sizeof(h), 1, file) == 1 && h.magic == kMagic && h.serial != 0 &&
-+              h.count > 0 && h.count <= kMaxTurns &&
++              h.count > 0 && h.count <= kMaxTurns && h.count <= h.serial &&
 +              fread(data.turns, sizeof(Turn), h.count, file) == h.count && fgetc(file) == EOF;
 +    const bool io_error = ferror(file);
 +    if (fclose(file) != 0 || io_error) return ReadResult::IoError;
@@ -2205,7 +2295,56 @@ index 0000000..d023838
 +    data.slot = slot;
 +    return ReadResult::Valid;
 +}
++
++// One extra ring slot stages the next PCM without touching the 20 committed turns.
++// A serial header prevents stale/orphaned files from matching a different turn.
++struct PcmHeader { uint32_t serial, bytes; };
++
++bool ValidPcmSize(size_t bytes) {
++    return bytes > 0 && bytes <= kMaxPcmBytes && !(bytes & 1);
++}
++
++size_t ReadPcmFile(const char* directory, uint32_t serial, void* output, size_t bytes) {
++    char path[96];
++    if (!serial || !PcmPath(path, directory, serial)) return 0;
++    FILE* file = fopen(path, "rb");
++    if (!file) return 0;
++    PcmHeader header{};
++    bool ok = fread(&header, sizeof(header), 1, file) == 1 && header.serial == serial && ValidPcmSize(header.bytes);
++    if (ok && output) {
++        ok = bytes == header.bytes && fread(output, 1, bytes, file) == bytes && fgetc(file) == EOF && !ferror(file);
++    } else if (ok) {
++        ok = fseek(file, 0, SEEK_END) == 0 && ftell(file) == static_cast<long>(sizeof(header) + header.bytes);
++    }
++    return fclose(file) == 0 && ok ? header.bytes : 0;
++}
++
++bool WritePcm(const char* directory, uint32_t serial, const uint8_t* pcm, size_t bytes) {
++    char target[96];
++    if (!PcmPath(target, directory, serial)) return false;
++    if (!bytes) return unlink(target) == 0 || errno == ENOENT;
++    // The text snapshot is the commit point. An interrupted PCM write is not indexed.
++    FILE* file = fopen(target, "wb");
++    if (!file) return false;
++    const PcmHeader header{serial, static_cast<uint32_t>(bytes)};
++    const bool complete = fwrite(&header, sizeof(header), 1, file) == 1 &&
++                          fwrite(pcm, 1, bytes, file) == bytes && fflush(file) == 0 && fsync(fileno(file)) == 0;
++    const bool closed = fclose(file) == 0;
++    if (!complete || !closed) unlink(target);
++    return complete && closed;
++}
++
++void RemovePcm(const char* directory, uint32_t serial) {
++    char path[96];
++    if (PcmPath(path, directory, serial)) unlink(path);
++}
 +}  // namespace
++
++size_t Data::CopyRecent(Turn* out, size_t capacity) const {
++    const size_t n = std::min(count, capacity);
++    if (n) std::reverse_copy(turns, turns + n, out);
++    return n;
++}
 +
 +bool Load(const char* directory, Data& data, Data& scratch) {
 +    data.serial = 0;
@@ -2216,42 +2355,58 @@ index 0000000..d023838
 +    if (second == ReadResult::Valid && (first != ReadResult::Valid || scratch.serial > data.serial)) {
 +        data = scratch;
 +    }
++    for (size_t i = 0; i < data.count; ++i) {
++        data.pcm_bytes[i] = ReadPcmFile(directory, data.serial - static_cast<uint32_t>(i), nullptr, 0);
++    }
 +    // An I/O failure is different from an invalid record: never overwrite a file we couldn't read.
 +    return first != ReadResult::IoError && second != ReadResult::IoError;
 +}
 +
-+bool Store(const char* directory, Data& data, const char* transcript, const char* reply) {
++bool Store(const char* directory, Data& data, const char* transcript, const char* reply,
++           const uint8_t* pcm, size_t pcm_bytes) {
 +    Turn next{};
 +    if (!transcript || !reply || !*transcript || !*reply ||
 +        strlen(transcript) >= sizeof(next.transcript) || strlen(reply) >= sizeof(next.reply) ||
-+        data.count > kMaxTurns || data.serial == UINT32_MAX) return false;
++        data.count > kMaxTurns || data.serial == UINT32_MAX ||
++        ((pcm == nullptr) != (pcm_bytes == 0)) || (pcm && !ValidPcmSize(pcm_bytes))) return false;
++    const uint32_t serial = data.serial + 1;
++    const int slot = data.slot == 0 ? 1 : 0;
++    char tmp[96], target[96], old[96];
++    if (!Path(tmp, directory, 2) || !Path(target, directory, slot) ||
++        (data.slot >= 0 && !Path(old, directory, data.slot)) || !WritePcm(directory, serial, pcm, pcm_bytes)) return false;
 +    strcpy(next.transcript, transcript);
 +    strcpy(next.reply, reply);
 +    const auto moved = std::min(data.count, kMaxTurns - 1);
 +    memmove(data.turns + 1, data.turns, moved * sizeof(Turn));
 +    data.turns[0] = next;
 +    data.count = moved + 1;
-+    Header h{kMagic, data.serial + 1, static_cast<uint32_t>(data.count), 0};
++    Header h{kMagic, serial, static_cast<uint32_t>(data.count), 0};
 +    h.checksum = Digest(h, data.turns);
-+    const int slot = data.slot == 0 ? 1 : 0;
-+    char tmp[96], target[96], old[96];
-+    if (!Path(tmp, directory, 2) || !Path(target, directory, slot) ||
-+        (data.slot >= 0 && !Path(old, directory, data.slot))) return false;
 +    FILE* file = fopen(tmp, "wb");
-+    if (!file) return false;
-+    const bool complete = fwrite(&h, sizeof(h), 1, file) == 1 &&
-+                          fwrite(data.turns, sizeof(Turn), data.count, file) == data.count &&
-+                          fflush(file) == 0 && fsync(fileno(file)) == 0;
-+    const bool closed = fclose(file) == 0;
++    bool complete = false;
++    if (file) {
++        complete = fwrite(&h, sizeof(h), 1, file) == 1 &&
++                   fwrite(data.turns, sizeof(Turn), data.count, file) == data.count &&
++                   fflush(file) == 0 && fsync(fileno(file)) == 0;
++        complete = fclose(file) == 0 && complete;
++    }
 +    // FAT doesn't replace an existing target with rename. Only touch the inactive slot.
-+    if (!complete || !closed || (unlink(target) != 0 && errno != ENOENT) || rename(tmp, target) != 0) {
++    if (!complete || (unlink(target) != 0 && errno != ENOENT) || rename(tmp, target) != 0) {
 +        unlink(tmp);
++        if (pcm_bytes) RemovePcm(directory, serial);
 +        return false;
 +    }
 +    if (data.slot >= 0) unlink(old);
 +    data.slot = slot;
-+    data.serial = h.serial;
++    data.serial = serial;
++    memmove(data.pcm_bytes + 1, data.pcm_bytes, moved * sizeof(size_t));
++    data.pcm_bytes[0] = pcm_bytes;
++    if (serial > kMaxTurns) RemovePcm(directory, serial - kMaxTurns);
 +    return true;
++}
++
++bool ReadPcm(const char* directory, uint32_t serial, void* output, size_t bytes) {
++    return output && ValidPcmSize(bytes) && ReadPcmFile(directory, serial, output, bytes) == bytes;
 +}
 +}  // namespace Storage
 +
@@ -2307,50 +2462,75 @@ index 0000000..d023838
 +Snapshot Read(size_t index, Turn& turn) {
 +    std::lock_guard lock(cache_mutex);
 +    const auto count = cache ? cache->count : 0;
-+    if (count) turn = cache->turns[std::min(index, count - 1)];
-+    else { turn.transcript[0] = 0; turn.reply[0] = 0; }
-+    return {count, revision};
++    if (!count) {
++        turn.transcript[0] = turn.reply[0] = 0;
++        return {0, revision, {}};
++    }
++    index = std::min(index, count - 1);
++    turn = cache->turns[index];
++    return {count, revision, {cache->serial - static_cast<uint32_t>(index), cache->pcm_bytes[index]}};
 +}
 +
-+bool Append(const char* transcript, const char* reply) {
++size_t ReadRecent(Turn* turns, size_t capacity) {
++    std::lock_guard lock(cache_mutex);
++    return cache ? cache->CopyRecent(turns, capacity) : 0;
++}
++
++bool Append(const char* transcript, const char* reply, const uint8_t* pcm, size_t pcm_bytes) {
 +    std::lock_guard lock(io_mutex);
 +    if (!CardReady() || !SdEnsureDir(kDirectory)) return false;
 +    auto data = NewData(), scratch = NewData();
 +    if (!data || !scratch || !Storage::Load(kDirectory, *data, *scratch)) return false;
-+    if (!CardReady() || !Storage::Store(kDirectory, *data, transcript, reply)) return false;
++    if (!CardReady() || !Storage::Store(kDirectory, *data, transcript, reply, pcm, pcm_bytes)) return false;
 +    Publish(std::move(data));
 +    return true;
 +}
-+#endif  // ESP_PLATFORM
++
++bool LoadAudio(PcmRef pcm, void* output) {
++    std::lock_guard lock(io_mutex);
++    return CardReady() && Storage::ReadPcm(kDirectory, pcm.serial, output, pcm.bytes);
++}
++#endif
 +}  // namespace GTeacherHistory
 diff --git a/main/display/screen/home_screen/g_teacher_history.h b/main/display/screen/home_screen/g_teacher_history.h
 new file mode 100644
-index 0000000..4e9ed95
+index 0000000..0456c4f
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_history.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,50 @@
 +#pragma once
++
++#include <cstddef>
++#include <cstdint>
 +
 +#include "g_teacher_dr01.h"
 +
 +namespace GTeacherHistory {
 +
 +inline constexpr size_t kMaxTurns = 20;
++inline constexpr size_t kMaxPcmBytes = 576000;
 +struct Turn {
 +    char transcript[513]{};
 +    char reply[g_teacher_dr01::kMaxReplyBytes + 1]{};
 +};
++struct PcmRef {
++    uint32_t serial = 0;
++    size_t bytes = 0;
++};
 +struct Snapshot {
 +    size_t count = 0;
 +    uint32_t revision = 0;
++    PcmRef pcm;
 +};
 +
 +// UI: request an asynchronous reload, then read bounded copies from RAM.
 +void RequestLoad();
 +Snapshot Read(size_t index, Turn& turn);  // newest first; clamps index if the list shrank
++size_t ReadRecent(Turn* turns, size_t capacity);  // newest window, copied oldest first
 +
 +// Existing voice worker only. Never performs card I/O on LVGL or the app task.
-+bool Append(const char* transcript, const char* reply);
++bool Append(const char* transcript, const char* reply, const uint8_t* pcm, size_t pcm_bytes);
++bool LoadAudio(PcmRef pcm, void* output);
 +
 +namespace Storage {
 +// On-disk I/O, shared by the worker and the offline storage test.
@@ -2359,9 +2539,13 @@ index 0000000..4e9ed95
 +    size_t count = 0;
 +    int slot = -1;
 +    Turn turns[kMaxTurns]{};
++    size_t pcm_bytes[kMaxTurns]{};  // Cache only lengths, never the PCM.
++    size_t CopyRecent(Turn* out, size_t capacity) const;
 +};
 +bool Load(const char* directory, Data& data, Data& scratch);
-+bool Store(const char* directory, Data& data, const char* transcript, const char* reply);
++bool Store(const char* directory, Data& data, const char* transcript, const char* reply,
++           const uint8_t* pcm = nullptr, size_t pcm_bytes = 0);
++bool ReadPcm(const char* directory, uint32_t serial, void* output, size_t bytes);
 +}  // namespace Storage
 +}  // namespace GTeacherHistory
 diff --git a/main/display/screen/home_screen/g_teacher_pairing.cc b/main/display/screen/home_screen/g_teacher_pairing.cc
@@ -3101,10 +3285,10 @@ index 0000000..48ee1f7
 +}  // namespace g_teacher_pairing_wire
 diff --git a/main/display/screen/home_screen/g_teacher_screen.cc b/main/display/screen/home_screen/g_teacher_screen.cc
 new file mode 100644
-index 0000000..c8def9a
+index 0000000..76935c7
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_screen.cc
-@@ -0,0 +1,726 @@
+@@ -0,0 +1,780 @@
 +#include "g_teacher_screen.h"
 +
 +#include <algorithm>
@@ -3163,7 +3347,7 @@ index 0000000..c8def9a
 +    int side = 0;
 +    int amount = 2;
 +    Page page = Page::Home;
-+    lv_obj_t* voice_status = nullptr;
++    lv_obj_t* voice_icon = nullptr;
 +    lv_obj_t* playback_done = nullptr;
 +    lv_obj_t* chat = nullptr;
 +    ChatBubble transcript{};
@@ -3175,7 +3359,12 @@ index 0000000..c8def9a
 +    size_t history_index = 0;
 +    size_t page_count = 0;
 +    bool paging_locked = true;
-+    lv_obj_t* prompt = nullptr;
++    bool page_pending = false;
++    uint32_t page_start = 0;
++    size_t pending_index = 0;
++    GTeacherHistory::PcmRef current_pcm{};
++    uint32_t replay_serial = 0;
++    lv_obj_t* replay = nullptr;
 +    lv_obj_t* older = nullptr;
 +    lv_obj_t* newer = nullptr;
 +    lv_obj_t* page_number = nullptr;
@@ -3192,27 +3381,34 @@ index 0000000..c8def9a
 +    return StandbyScreen::IsActive() || OtaConfirmDialog::IsActive() || OtaUpgradeScreen::IsActive();
 +}
 +
-+const char* VoiceStatus(GTeacherVoice::Status status) {
++const char* VoiceIcon(GTeacherVoice::Status status) {
 +    using Status = GTeacherVoice::Status;
 +    switch (status) {
-+        case Status::Idle: return "";
-+        case Status::Starting: return Local("正在打开麦克风…", "Opening microphone…");
-+        case Status::Recording: return Local("正在录音，松手后发送。", "Recording. Release to send.");
-+        case Status::Limit: return Local("录音已停止，松手后发送。", "Recording stopped. Release to send.");
-+        case Status::Sending: return Local("正在识别并生成回答…", "Recognizing speech and preparing a reply…");
-+        case Status::Playing: return Local("正在播放回答…", "Playing the reply…");
-+        case Status::Done: return Local("播放结束。", "Playback finished.");
-+        case Status::TooShort: return Local("没有录到足够的语音，请重按。", "Recording too short. Please try again.");
-+        case Status::NotBound: return Local("请先在菜单的家长设置绑定。", "Bind this device in Menu > Parent settings first.");
-+        case Status::BindingUnavailable: return Local("暂时无法确认绑定，请稍后再试。", "Binding could not be confirmed. Try again shortly.");
-+        case Status::QuotaLimited: return Local("余额不足或语音用量受限，请家长检查。", "Balance or voice usage limit reached. Ask a parent to check.");
-+        case Status::Offline: return Local("请先连接 Wi-Fi，再长按 AI 键。", "Connect to Wi-Fi, then hold the AI button again.");
-+        case Status::Unavailable: return Local("暂时无法使用音频，请稍后再试。", "Audio is unavailable. Try again shortly.");
-+        case Status::Busy: return Local("上一请求正在结束，请稍后重按。", "Previous request is closing. Try again shortly.");
-+        case Status::Failed: return Local("语音请求未完成，请检查网络后再试。", "Voice request failed. Check the network and try again.");
-+        case Status::Unsupported: return Local("此回答需要设备工具，试用版不执行。", "This reply requires a device tool; the trial does not run it.");
++        case Status::Starting:
++        case Status::Recording:
++        case Status::Limit:
++            return LV_SYMBOL_AUDIO;
++        case Status::Sending:
++            return LV_SYMBOL_UPLOAD;
++        case Status::ReplayQueued:
++        case Status::Playing:
++            return LV_SYMBOL_PLAY;
++        case Status::Done:
++            return LV_SYMBOL_OK;
++        case Status::TooShort:
++        case Status::NotBound:
++        case Status::BindingUnavailable:
++        case Status::QuotaLimited:
++        case Status::Offline:
++        case Status::Unavailable:
++        case Status::Busy:
++        case Status::Failed:
++        case Status::Unsupported:
++            return LV_SYMBOL_WARNING;
++        case Status::Idle:
++            return nullptr;
 +    }
-+    return "";
++    return nullptr;
 +}
 +
 +bool PaintBubble(const ChatBubble& bubble, const char* text) {
@@ -3233,19 +3429,28 @@ index 0000000..c8def9a
 +    else lv_obj_add_state(obj, LV_STATE_DISABLED);
 +}
 +
-+bool VoiceActive(GTeacherVoice::Status status) {
-+    using S = GTeacherVoice::Status;
-+    return status == S::Starting || status == S::Recording || status == S::Limit ||
-+           status == S::Sending || status == S::Playing;
-+}
++// Leave the loading label visible long enough for an e-ink refresh, without blocking LVGL.
++constexpr uint32_t kPageDebounceMs = 320;
 +
-+void RefreshVoice(View& view, bool page_changed = false) {
-+    if (!view.voice_status) return;
++void RefreshVoice(View& view, bool page_due = false) {
++    if (!view.chat) return;
 +    const auto voice = GTeacherVoice::Read();
-+    if (view.completed != voice.completed) {
++    const bool active = GTeacherVoice::IsActive(voice.status);
++    const bool new_turn = view.completed != voice.completed;
++    bool page_changed = false;
++    if (new_turn) {
 +        view.completed = voice.completed;
-+        page_changed |= view.history_index != 0;
++        view.replay_serial = 0;
++        page_changed = view.history_index != 0;
 +        view.history_index = 0;
++    }
++    const bool ends_pending = view.page_pending && (page_due || active || new_turn);
++    if (ends_pending) {
++        view.page_pending = false;
++        if (page_due && !active && !new_turn) {
++            view.history_index = view.pending_index;
++            page_changed = true;
++        }
 +    }
 +    const bool live = voice.transcript[0] && voice.reply[0];
 +    // If the write failed, show the current reply as a transient first page.
@@ -3253,51 +3458,74 @@ index 0000000..c8def9a
 +    const auto history = GTeacherHistory::Read(view.history_index - (extra && view.history_index > 0),
 +                                              view.history_turn);
 +    const auto count = std::min(GTeacherHistory::kMaxTurns, history.count + (extra ? 1 : 0));
-+    if (view.voice_revision == voice.revision && view.history_revision == history.revision && !page_changed) return;
++    if (view.voice_revision == voice.revision && view.history_revision == history.revision &&
++        !page_changed && !ends_pending) return;
 +    view.voice_revision = voice.revision;
 +    view.history_revision = history.revision;
 +    view.history_index = count ? std::min(count - 1, view.history_index) : 0;
 +    view.page_count = count;
-+    view.paging_locked = VoiceActive(voice.status);
-+    const bool finished = voice.status == GTeacherVoice::Status::Done;
-+    lv_label_set_text(view.voice_status, finished ? "" : VoiceStatus(voice.status));
-+    lv_label_set_text(view.playback_done, finished && view.history_index == 0 ? VoiceStatus(voice.status) : "");
++    view.paging_locked = active || view.page_pending;
++    const char* icon = VoiceIcon(voice.status);
++    if (icon && std::strcmp(lv_label_get_text(view.voice_icon), icon) != 0) {
++        lv_label_set_text(view.voice_icon, icon);
++    }
++    ShowObject(view.voice_icon, icon != nullptr);
 +    // A reply remains readable even if the mounted card becomes unavailable.
 +    const bool show_live = live && view.history_index == 0 && (extra || !history.count);
++    view.current_pcm = show_live ? GTeacherHistory::PcmRef{} : history.pcm;
++    const bool finished_here = voice.status == GTeacherVoice::Status::Done &&
++        (view.replay_serial ? view.replay_serial == view.current_pcm.serial : view.history_index == 0);
++    lv_label_set_text(view.playback_done, finished_here ? Local("播放结束。", "Playback finished.") : "");
 +    const bool user_changed = PaintBubble(view.transcript, show_live ? voice.transcript : view.history_turn.transcript);
 +    const bool reply_changed = PaintBubble(view.reply, show_live ? voice.reply : view.history_turn.reply);
 +    if (page_changed || user_changed || reply_changed) lv_obj_scroll_to_y(view.chat, 0, LV_ANIM_OFF);
-+    ShowObject(view.prompt, !count && !live);
 +    const bool show_navigation = history.count != 0;
 +    ShowObject(view.older, show_navigation);
 +    ShowObject(view.newer, show_navigation);
 +    ShowObject(view.page_number, show_navigation);
++    EnableButton(view.replay, view.current_pcm.bytes && !view.paging_locked);
 +    if (show_navigation) {
 +        char text[20];
 +        snprintf(text, sizeof(text), "%u / %u", static_cast<unsigned>(view.history_index + 1),
 +                 static_cast<unsigned>(count));
-+        lv_label_set_text(view.page_number, text);
++        lv_label_set_text(view.page_number, view.page_pending ? Local("加载中…", "Loading…") : text);
 +        EnableButton(view.older, !view.paging_locked && view.history_index + 1 < count);
 +        EnableButton(view.newer, !view.paging_locked && view.history_index > 0);
 +    }
++}
++
++void ReplayVoice(lv_event_t* event) {
++    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
++    if (&view != active_view || view.page != Page::Home || IsObscured() ||
++        leaving.load(std::memory_order_acquire)) return;
++    RefreshVoice(view);
++    if (view.paging_locked || !view.current_pcm.bytes) return;
++    view.replay_serial = view.current_pcm.serial;
++    GTeacherVoice::Replay(view.current_pcm);
++    RefreshVoice(view);
 +}
 +
 +template <bool Older>
 +void TurnHistoryPage(lv_event_t* event) {
 +    auto& view = *static_cast<View*>(lv_event_get_user_data(event));
 +    if (&view != active_view || view.page != Page::Home || IsObscured() ||
-+        leaving.load(std::memory_order_acquire)) return;
++        leaving.load(std::memory_order_acquire) || view.page_pending) return;
 +    // A button event may arrive before the next 40 ms voice tick.
 +    RefreshVoice(view);
 +    if (view.paging_locked || view.page_count == 0) return;
 +    if constexpr (Older) {
 +        if (view.history_index + 1 >= view.page_count) return;
-+        ++view.history_index;
++        view.pending_index = view.history_index + 1;
 +    } else {
 +        if (!view.history_index) return;
-+        --view.history_index;
++        view.pending_index = view.history_index - 1;
 +    }
-+    RefreshVoice(view, true);
++    view.page_start = lv_tick_get();
++    view.page_pending = view.paging_locked = true;
++    lv_label_set_text(view.page_number, Local("加载中…", "Loading…"));
++    EnableButton(view.replay, false);
++    EnableButton(view.older, false);
++    EnableButton(view.newer, false);
 +}
 +
 +void SetPairText(lv_obj_t* label, const char*& cached, const char* next) {
@@ -3426,7 +3654,7 @@ index 0000000..c8def9a
 +    }
 +    if (view.page == Page::Home) {
 +        GTeacherVoice::Poll();
-+        RefreshVoice(view);
++        RefreshVoice(view, view.page_pending && lv_tick_get() - view.page_start >= kPageDebounceMs);
 +    } else if (view.page == Page::Parents) {
 +        RefreshPairing(view.pairing);
 +    }
@@ -3515,23 +3743,35 @@ index 0000000..c8def9a
 +}
 +
 +void Header(View& view, const char* title, lv_event_cb_t back = nullptr,
-+            const char* action = nullptr, lv_event_cb_t click = nullptr) {
++            const char* action = nullptr, lv_event_cb_t click = nullptr,
++            lv_obj_t** indicator = nullptr) {
 +    constexpr int kInset = 24;
-+    constexpr int kNavWidth = 72;
++    constexpr int kChatNavWidth = 112;
++    const int nav_width = indicator ? kChatNavWidth : 72;
 +    constexpr int kGap = 8;
 +    constexpr int kButtonHeight = 60;
 +    const int button_y = view.top + 20;
-+    Button(view, Local("退出", "Exit"), kNavWidth, kButtonHeight, LV_ALIGN_TOP_LEFT,
++    Button(view, Local("退出", "Exit"), nav_width, kButtonHeight, LV_ALIGN_TOP_LEFT,
 +           kInset, button_y, ExitToDesktop);
 +    if (back) {
-+        Button(view, Local("返回", "Back"), kNavWidth, kButtonHeight, LV_ALIGN_TOP_LEFT,
-+               kInset + kNavWidth + kGap, button_y, back);
++        Button(view, Local("返回", "Back"), nav_width, kButtonHeight, LV_ALIGN_TOP_LEFT,
++               kInset + nav_width + kGap, button_y, back);
 +    }
 +    auto* heading = lv_label_create(view.body);
 +    lv_label_set_text(heading, title);
-+    const int heading_x = kInset + (back ? 2 : 1) * (kNavWidth + kGap);
++    const int heading_x = kInset + (back ? 2 : 1) * (nav_width + kGap);
 +    lv_obj_align(heading, LV_ALIGN_TOP_LEFT, heading_x, view.top + 37);
-+    if (action) Button(view, action, 192, kButtonHeight, LV_ALIGN_TOP_RIGHT, -kInset, button_y, click);
++    if (action) Button(view, action, indicator ? nav_width : 192, kButtonHeight,
++                       LV_ALIGN_TOP_RIGHT, -kInset, button_y, click);
++    if (indicator) {
++        auto* icon = lv_label_create(view.body);
++        // The text fontpack does not provide LVGL's Font Awesome symbols.
++        lv_obj_set_style_text_font(icon, &lv_font_montserrat_14, 0);
++        lv_label_set_text(icon, LV_SYMBOL_PLAY);
++        lv_obj_align_to(icon, heading, LV_ALIGN_OUT_RIGHT_MID, 12, 0);
++        lv_obj_add_flag(icon, LV_OBJ_FLAG_HIDDEN);
++        *indicator = icon;
++    }
 +    auto* rule = lv_obj_create(view.body);
 +    lv_obj_remove_style_all(rule);
 +    lv_obj_clear_flag(rule, LV_OBJ_FLAG_CLICKABLE);
@@ -3664,31 +3904,27 @@ index 0000000..c8def9a
 +}
 +
 +void CreateChat(View& view) {
-+    constexpr int kPromptY = 135;
-+    constexpr int kChatTop = 236;
++    constexpr int kChatTop = 108;
 +    constexpr int kBottomInset = 12;
 +    constexpr int kFooterHeight = 48;
 +    constexpr int kFooterGap = 8;
 +    constexpr int kPagerHeight = 48;
-+    view.prompt = Label(view, Local("按住 AI 键说话", "Hold AI to speak"), kPromptY);
-+    lv_obj_align(view.prompt, LV_ALIGN_TOP_RIGHT, -24, view.top + kPromptY);
-+    lv_obj_set_style_text_align(view.prompt, LV_TEXT_ALIGN_RIGHT, 0);
-+
-+    view.voice_status = Label(view, "", 170);
-+    lv_obj_set_height(view.voice_status, 60);
 +    view.playback_done = Label(view, "", 0);
 +    lv_obj_set_height(view.playback_done, kFooterHeight);
 +    lv_obj_set_style_text_align(view.playback_done, LV_TEXT_ALIGN_CENTER, 0);
 +    lv_obj_align(view.playback_done, LV_ALIGN_BOTTOM_MID, 0, -kBottomInset - kPagerHeight - kFooterGap);
-+    // On a newest-first list the left button goes back to older conversations.
-+    view.older = Button(view, Local("上一轮", "Older"), 144, kPagerHeight, LV_ALIGN_BOTTOM_MID,
-+                        -140, -kBottomInset, TurnHistoryPage<true>);
-+    view.newer = Button(view, Local("下一轮", "Newer"), 144, kPagerHeight, LV_ALIGN_BOTTOM_MID,
-+                        140, -kBottomInset, TurnHistoryPage<false>);
++    constexpr int kPagerWidth = 104;
++    view.replay = Button(view, Local("重播", "Replay"), kPagerWidth, kPagerHeight, LV_ALIGN_BOTTOM_MID,
++                         -164, -kBottomInset, ReplayVoice);
++    // On a newest-first list the left pager button goes back to older conversations.
++    view.older = Button(view, Local("上一轮", "Older"), kPagerWidth, kPagerHeight, LV_ALIGN_BOTTOM_MID,
++                        -52, -kBottomInset, TurnHistoryPage<true>);
++    view.newer = Button(view, Local("下一轮", "Newer"), kPagerWidth, kPagerHeight, LV_ALIGN_BOTTOM_MID,
++                        168, -kBottomInset, TurnHistoryPage<false>);
 +    view.page_number = Label(view, "", 0);
-+    lv_obj_set_width(view.page_number, 112);
++    lv_obj_set_width(view.page_number, 100);
 +    lv_obj_set_style_text_align(view.page_number, LV_TEXT_ALIGN_CENTER, 0);
-+    lv_obj_align(view.page_number, LV_ALIGN_BOTTOM_MID, 0, -kBottomInset - 7);
++    lv_obj_align(view.page_number, LV_ALIGN_BOTTOM_MID, 58, -kBottomInset - 7);
 +
 +    view.chat = lv_obj_create(view.body);
 +    lv_obj_remove_style_all(view.chat);
@@ -3728,19 +3964,21 @@ index 0000000..c8def9a
 +    view.page = page;
 +    lv_obj_clean(view.body);
 +    view.direction = nullptr;
-+    view.voice_status = nullptr;
++    view.voice_icon = nullptr;
 +    view.playback_done = nullptr;
 +    view.chat = nullptr;
-+    view.prompt = view.older = view.newer = view.page_number = nullptr;
++    view.replay = view.older = view.newer = view.page_number = nullptr;
 +    view.transcript = {};
 +    view.reply = {};
 +    view.pairing = {};
 +    switch (page) {
 +        case Page::Home: {
-+            Header(view, GTeacherScreen::Name(), nullptr, Local("菜单", "Menu"), Go<Page::Menu>);
++            Header(view, GTeacherScreen::Name(), nullptr, Local("菜单", "Menu"), Go<Page::Menu>, &view.voice_icon);
 +            CreateChat(view);
 +            view.voice_revision = view.history_revision = UINT32_MAX;
 +            view.history_index = 0;
++            view.page_pending = false;
++            view.replay_serial = 0;
 +            GTeacherHistory::RequestLoad();
 +            RefreshVoice(view);
 +            break;
@@ -3851,10 +4089,10 @@ index 0000000..2239e09
 +}
 diff --git a/main/display/screen/home_screen/g_teacher_voice.cc b/main/display/screen/home_screen/g_teacher_voice.cc
 new file mode 100644
-index 0000000..fd88f7b
+index 0000000..291e0d9
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_voice.cc
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,411 @@
 +#include "g_teacher_voice.h"
 +
 +#include "application.h"
@@ -3907,6 +4145,12 @@ index 0000000..fd88f7b
 +    bool saved = false;
 +};
 +
++struct ReplayJob {
++    uint32_t generation;
++    GTeacherHistory::PcmRef ref;
++    AudioService::LocalPcm pcm;
++};
++
 +std::mutex mutex;
 +std::atomic<uint32_t> generation{0};
 +uint32_t hold_id = 0;
@@ -3915,6 +4159,7 @@ index 0000000..fd88f7b
 +bool finish_scheduled = false;
 +Snapshot state;
 +std::unique_ptr<Job> ready;
++std::unique_ptr<ReplayJob> replay_ready;
 +
 +AudioService& Audio() { return Application::GetInstance().GetAudioService(); }
 +
@@ -4024,7 +4269,18 @@ index 0000000..fd88f7b
 +    job.capture = {};
 +    job.result = encode.result;
 +    if (job.result != g_teacher_dr01::Error::kOk) return;
-+    const g_teacher_dr01::Request request{device.hex, opus.get(), opus_size, IsCancelled, key, kModelAlias};
++    using RecentTurns = std::array<GTeacherHistory::Turn, g_teacher_dr01::kMaxContextTurns>;
++    std::unique_ptr<uint8_t[], HeapFree> history(static_cast<uint8_t*>(heap_caps_malloc(sizeof(RecentTurns), kPsrCaps)));
++    if (!history) {
++        job.result = g_teacher_dr01::Error::kOutOfMemory;
++        return;
++    }
++    auto& recent = *new (history.get()) RecentTurns;
++    const auto count = GTeacherHistory::ReadRecent(recent.data(), recent.size());
++    std::array<g_teacher_dr01::ContextTurn, g_teacher_dr01::kMaxContextTurns> context{};
++    for (size_t i = 0; i < count; ++i) context[i] = {recent[i].transcript, recent[i].reply};
++    const g_teacher_dr01::Request request{device.hex, opus.get(), opus_size, IsCancelled, key, kModelAlias,
++                                         context.data(), count};
 +    job.result = g_teacher_dr01::TranscribeAndReply(request, job.response);
 +    if (job.result == g_teacher_dr01::Error::kDeviceNotBound) GTeacherPairing::Invalidate();
 +}
@@ -4035,7 +4291,8 @@ index 0000000..fd88f7b
 +        Request(*job);
 +        if (job->result == g_teacher_dr01::Error::kOk &&
 +            job->generation == generation.load(std::memory_order_acquire)) {
-+            job->saved = GTeacherHistory::Append(job->response.text(), job->response.reply());
++            job->saved = GTeacherHistory::Append(job->response.text(), job->response.reply(),
++                                                 job->response.audio(), job->response.audio_size());
 +        }
 +        std::lock_guard lock(mutex);
 +        if (job->generation == generation.load(std::memory_order_relaxed)) ready = std::move(job);
@@ -4076,6 +4333,50 @@ index 0000000..fd88f7b
 +    Set(Status::Recording);
 +}
 +
++bool PlayPcm(const uint8_t* pcm, size_t bytes) {
++    if (g_teacher_audio::Play(Audio(), pcm, bytes) != g_teacher_audio::Result::Ok) {
++        Set(Status::Unavailable);
++        return false;
++    }
++    audio_owned = true;
++    return true;
++}
++
++void ReplayWorker(void* arg) {
++    {
++        std::unique_ptr<ReplayJob> job(static_cast<ReplayJob*>(arg));
++        if (job->generation == generation.load(std::memory_order_acquire)) {
++            job->pcm.reset(static_cast<int16_t*>(heap_caps_malloc(job->ref.bytes, kPsrCaps)));
++            if (job->pcm && !GTeacherHistory::LoadAudio(job->ref, job->pcm.get())) job->pcm.reset();
++        }
++        std::lock_guard lock(mutex);
++        if (job->generation == generation.load(std::memory_order_relaxed)) replay_ready = std::move(job);
++        worker_busy = false;
++    }
++    vTaskDelete(nullptr);
++}
++
++void ReplayOnApp(uint32_t turn) {
++    std::unique_lock lock(mutex);
++    const auto current = [turn] {
++        return turn == generation.load(std::memory_order_relaxed) && state.status == Status::ReplayQueued;
++    };
++    if (!current() || !replay_ready) return;
++    auto job = std::move(replay_ready);
++    if (!job->pcm || !ApplicationCanUseAudio()) { Set(Status::Unavailable); return; }
++    lock.unlock();
++    Application::GetInstance().EnsureAudioServiceRunning();
++    lock.lock();
++    if (!current()) return;
++    if (!ApplicationCanUseAudio() || Audio().PlayLocalPcm(std::move(job->pcm), job->ref.bytes) !=
++                                         g_teacher_audio::Result::Ok) {
++        Set(Status::Unavailable);
++        return;
++    }
++    audio_owned = true;
++    Set(Status::Playing);
++}
++
 +void FinishOnApp(uint32_t turn) {
 +    std::lock_guard lock(mutex);
 +    if (turn != generation.load(std::memory_order_relaxed) || !ready || ready->generation != turn) return;
@@ -4100,11 +4401,7 @@ index 0000000..fd88f7b
 +        Set(Status::Failed);
 +        return;
 +    }
-+    if (g_teacher_audio::Play(Audio(), r.audio(), r.audio_size()) != g_teacher_audio::Result::Ok) {
-+        Set(Status::Unavailable);
-+        return;
-+    }
-+    audio_owned = true;
++    if (!PlayPcm(r.audio(), r.audio_size())) return;
 +    std::memcpy(state.transcript, r.text(), r.text_size() + 1);
 +    std::memcpy(state.reply, r.reply(), std::strlen(r.reply()) + 1);
 +    state.completed++;
@@ -4118,17 +4415,32 @@ index 0000000..fd88f7b
 +    uint32_t turn;
 +    {
 +        std::lock_guard lock(mutex);
-+        if (BootKey_GetHoldId() != hold || hold == hold_id ||
-+            state.status == Status::Starting || state.status == Status::Recording ||
-+            state.status == Status::Limit || state.status == Status::Sending || state.status == Status::Playing) return;
++        if (BootKey_GetHoldId() != hold || hold == hold_id || IsActive(state.status)) return;
 +        if (worker_busy) { Set(Status::Busy); return; }
 +        hold_id = hold;
++        replay_ready.reset();
 +        state.transcript[0] = 0;
 +        state.reply[0] = 0;
 +        turn = generation.fetch_add(1, std::memory_order_acq_rel) + 1;
 +        Set(Status::Starting);
 +    }
 +    Application::GetInstance().Schedule([turn] { StartOnApp(turn); });
++}
++
++void Replay(GTeacherHistory::PcmRef pcm) {
++    if (!pcm.serial || !pcm.bytes || pcm.bytes > g_teacher_audio::kMaxPlaybackBytes || (pcm.bytes & 1)) return;
++    std::lock_guard lock(mutex);
++    if (IsActive(state.status) || worker_busy) return;
++    const uint32_t turn = generation.fetch_add(1, std::memory_order_acq_rel) + 1;
++    auto* job = new (std::nothrow) ReplayJob{turn, pcm, {}};
++    if (!job || xTaskCreate(ReplayWorker, "gteacher_replay", 4096, job, 2, nullptr) != pdPASS) {
++        delete job;
++        Set(Status::Unavailable);
++        return;
++    }
++    worker_busy = true;
++    finish_scheduled = false;
++    Set(Status::ReplayQueued);
 +}
 +
 +void Poll() {
@@ -4163,6 +4475,10 @@ index 0000000..fd88f7b
 +        const auto turn = generation.load(std::memory_order_relaxed);
 +        finish_scheduled = true;
 +        Application::GetInstance().Schedule([turn] { FinishOnApp(turn); });
++    } else if (state.status == Status::ReplayQueued && replay_ready && !finish_scheduled) {
++        const auto turn = generation.load(std::memory_order_relaxed);
++        finish_scheduled = true;
++        Application::GetInstance().Schedule([turn] { ReplayOnApp(turn); });
 +    } else if (state.status == Status::Playing && !g_teacher_audio::IsPlaying(Audio())) {
 +        audio_owned = false;
 +        Set(Status::Done);
@@ -4182,6 +4498,7 @@ index 0000000..fd88f7b
 +    if (audio_owned) g_teacher_audio::Cancel(Audio());
 +    audio_owned = false;
 +    ready.reset();
++    replay_ready.reset();
 +    state.transcript[0] = 0;
 +    state.reply[0] = 0;
 +    Set(Status::Idle);
@@ -4189,22 +4506,28 @@ index 0000000..fd88f7b
 +}  // namespace GTeacherVoice
 diff --git a/main/display/screen/home_screen/g_teacher_voice.h b/main/display/screen/home_screen/g_teacher_voice.h
 new file mode 100644
-index 0000000..0a59284
+index 0000000..e455acd
 --- /dev/null
 +++ b/main/display/screen/home_screen/g_teacher_voice.h
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,37 @@
 +#pragma once
 +
 +#include <cstdint>
 +
 +#include "g_teacher_dr01.h"
++#include "g_teacher_history.h"
 +
 +namespace GTeacherVoice {
 +
 +enum class Status {
-+    Idle, Starting, Recording, Limit, Sending, Playing, Done, TooShort,
++    Idle, Starting, Recording, Limit, Sending, ReplayQueued, Playing, Done, TooShort,
 +    NotBound, BindingUnavailable, QuotaLimited, Offline, Unavailable, Busy, Failed, Unsupported,
 +};
++
++inline bool IsActive(Status status) {
++    return status == Status::Starting || status == Status::Recording || status == Status::Limit ||
++           status == Status::Sending || status == Status::ReplayQueued || status == Status::Playing;
++}
 +
 +struct Snapshot {
 +    Status status = Status::Idle;
@@ -4218,6 +4541,7 @@ index 0000000..0a59284
 +// Called from the display thread. The hold must still be the original debounced BOOT hold.
 +void Begin(uint32_t hold);
 +void Poll();
++void Replay(GTeacherHistory::PcmRef pcm);
 +Snapshot Read();
 +// Also safe from power callbacks. Invalidates any in-flight request before releasing audio.
 +void Cancel();

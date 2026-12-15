@@ -16,7 +16,7 @@
 **POST** `/v1/duck/commands`，`Authorization: Bearer <station token>`，`Content-Type: application/json`，仅接受以下三个字段：
 
 ```json
-{"duckId":"duck-1","requestId":"intent-0001","action":"look_left"}
+{ "duckId": "duck-1", "requestId": "intent-0001", "action": "look_left" }
 ```
 
 - `look_left` / `look_right`：请求原地转头一次；`walk_step`：请求向前一步，网关默认拒绝，需额外开关；`stop`：请求后续回中，**不是急停**，不会抢占执行中指令。没有跳跃、连续步态、自由文本或原始舵机角度入口。

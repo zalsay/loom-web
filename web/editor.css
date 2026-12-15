@@ -4,9 +4,9 @@
   --editor-viewport-height: 100dvh;
   --paper: #f3f4ee;
   --surface: #fbfcf8;
-  --ink: #24342d;
+  --ink: #2f4d33; /* 正文色，比主题色深一档 */
   --muted: #67736a;
-  --accent: #446f48;
+  --accent: #446f48; /* 首页 logo 底色的绿色 */
   --line: #dce0d5;
   --sans: 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-family: var(--sans);

@@ -25,6 +25,7 @@ public:
     bool IsLocalCapturing();
     LocalPcmResult TakeLocalCapture(LocalCapture& capture);
     LocalPcmResult PlayLocalPcm(const uint8_t* pcm, size_t bytes);
+    LocalPcmResult PlayLocalPcm(LocalPcm pcm, size_t bytes);
     bool IsLocalPlaying();
     void CancelLocalPcm();
 };

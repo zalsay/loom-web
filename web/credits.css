@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   font-family: Inter, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  color: #24342d;
+  color: #2f4d33;
   background: #f3f4ee;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -19,7 +19,7 @@ a {
   text-underline-offset: 3px;
 }
 a:focus-visible {
-  outline: 3px solid #75976c;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 4px;
 }
 .credits-page {

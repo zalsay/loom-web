@@ -5,11 +5,12 @@ export function farmSurface(kind, repeatX = 1, repeatY = 1) {
   const size = 256;
   const bytes = new Uint8Array(size * size * 4);
   const palettes = {
-    wood: [190, 155, 111],
-    soil: [91, 65, 44],
-    gravel: [192, 183, 160],
-    grass: [119, 139, 83],
+    wood: [198, 164, 118],
+    soil: [124, 84, 55],
+    gravel: [206, 197, 174],
+    grass: [138, 165, 92],
     solar: [34, 54, 70],
+    field: [250, 250, 248],
   };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -26,6 +27,8 @@ export function farmSurface(kind, repeatX = 1, repeatY = 1) {
         value = noise * 36 + Math.sin(u * 5) * Math.sin(v * 7) * 6;
       } else if (kind === 'gravel') {
         value = noise * 28 + (hash % 17 === 0 ? -18 : 0);
+      } else if (kind === 'field') {
+        value = noise * 30 + Math.sin(u * 7 + Math.sin(v * 3)) * Math.sin(v * 9) * 8;
       } else if (kind === 'solar') {
         value = x % 32 < 2 || y % 64 < 2 ? 72 : x % 8 === 0 ? 15 : noise * 4;
       } else {
@@ -50,8 +53,8 @@ export function farmLeafGeometry() {
   const positions = [],
     colors = [],
     indices = [];
-  const base = new THREE.Color('#6b8946');
-  const tip = new THREE.Color('#b7ca77');
+  const base = new THREE.Color('#6f9a43');
+  const tip = new THREE.Color('#c3d67e');
   const color = new THREE.Color();
   for (let row = 0; row <= 8; row++) {
     const t = row / 8;

@@ -7,12 +7,13 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace S = GTeacherHistory::Storage;
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
-    assert(argc == 2);
+    assert(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--context-only"));
     const fs::path dir = fs::path(argv[1]) / "sd";
     assert(fs::create_directory(dir));
     auto a = std::make_unique<S::Data>();
@@ -20,14 +21,30 @@ int main(int argc, char** argv) {
     auto load = [&] { assert(S::Load(dir.c_str(), *a, *b)); };
     load();
     assert(a->count == 0);
+    GTeacherHistory::Turn recent[g_teacher_dr01::kMaxContextTurns];
+    constexpr auto capacity = g_teacher_dr01::kMaxContextTurns;
+    assert(a->CopyRecent(recent, capacity) == 0);
     for (int i = 1; i <= 25; ++i) {
         auto q = "问题 " + std::to_string(i), r = "回答\n" + std::to_string(i);
         assert(S::Store(dir.c_str(), *a, q.c_str(), r.c_str()));
         load(); // Simulate reopening the store, not just reading the RAM copy.
+        if (i == 1) {
+            assert(a->CopyRecent(recent, capacity) == 1);
+            assert(recent[0].transcript == q && recent[0].reply == r);
+        }
     }
     assert(a->count == 20 && a->serial == 25);
     assert(!std::strcmp(a->turns[0].reply, "回答\n25"));
     assert(!std::strcmp(a->turns[19].transcript, "问题 6"));
+    assert(a->CopyRecent(recent, capacity) == capacity);
+    for (size_t i = 0; i < capacity; ++i) {
+        const auto number = std::to_string(25 - capacity + 1 + i);
+        assert(recent[i].transcript == "问题 " + number && recent[i].reply == "回答\n" + number);
+    }
+    if (argc == 3) {
+        std::cout << "PASS: 20 stored turns, latest three copied in chronological order, empty and single-turn cases\n";
+        return 0;
+    }
     const auto committed = dir / (a->slot == 0 ? "turn0.dat" : "turn1.dat");
     const auto inactive = dir / (a->slot == 0 ? "turn1.dat" : "turn0.dat");
     std::ofstream(dir / "turns.tmp") << "partial";

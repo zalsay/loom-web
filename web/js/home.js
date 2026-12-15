@@ -239,7 +239,7 @@ function setWorld(open) {
 }
 enter.addEventListener('click', () => {
   if (currentHeroSlide === 1) {
-    location.href = './farm.html';
+    location.href = './garden.html';
   } else {
     setWorld(true);
   }
@@ -297,7 +297,7 @@ document.addEventListener('visibilitychange', () => {
   else startHeroCarousel();
 });
 
-// 首页主题介绍轮播：0 = 织界·AiLab，1 = 织界·农场
+// 首页主题介绍轮播：0 = 织界·AiLab，1 = 漫花园
 const heroSlides = [
   {
     pillText: '认识 Loom OS',
@@ -317,22 +317,21 @@ const heroSlides = [
     worldSublinkHref: './create.html',
   },
   {
-    pillText: '走进织界农场',
-    pillHref: './farm.html',
-    eyebrow: '给孩子的想法找一块真实的土地 · FARM',
+    pillText: '走进织界 · 漫花园',
+    pillHref: './garden.html',
+    eyebrow: '给孩子的想法找一块真实的土地 · GARDEN',
     title: '找一块土地，<br />做真正有用的<span class="serif-accent">装置。</span>',
-    description:
-      '在这里逛逛孩子们的 3m×3m 种植区，看看共用控制室和 G 老师大屏。<br />跟着田间小车，发现种植中的问题与动手尝试。',
-    primaryText: '进入农场',
-    primaryHref: './farm.html',
+    description: '穿过木门，沿土路走到山脚下的草地。<br />看看入口旁的淡绿小屋、白布棚和宠物围栏。',
+    primaryText: '进入织界 · 漫花园',
+    primaryHref: './garden.html',
     secondaryText: '逛逛织界实验室',
     secondaryHref: './world.html',
     footnote:
-      '现场遇到问题 → G 老师分析 → 孩子动手尝试。<br /><span>同一个地块与作品，记录整整一季的变化。</span>',
-    topline: '织界 · 农场',
-    worldCoord: '来织界农场看一看。',
-    worldSublinkText: '看看种植区与共用控制室 ↗',
-    worldSublinkHref: './farm.html',
+      '从实拍里的小路走进织界 · 漫花园。<br /><span>场地按视频重建，距离和尺寸为近似值。</span>',
+    topline: '织界 · 漫花园',
+    worldCoord: '来织界 · 漫花园看一看。',
+    worldSublinkText: '沿小路去逛逛 ↗',
+    worldSublinkHref: './garden.html',
   },
 ];
 

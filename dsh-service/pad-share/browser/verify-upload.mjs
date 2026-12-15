@@ -128,13 +128,11 @@ try {
     assert.deepEqual(new Set(uploads.slice(n).map((up) => up.headers['x-upload-id'])).size, 1);
   }
   const n = uploads.length;
-  await p
-    .locator('#pick')
-    .setInputFiles({
-      name: 'bad.heic',
-      mimeType: 'image/heic',
-      buffer: Buffer.from('not an image'),
-    });
+  await p.locator('#pick').setInputFiles({
+    name: 'bad.heic',
+    mimeType: 'image/heic',
+    buffer: Buffer.from('not an image'),
+  });
   await expectText('导出 JPEG');
   assert(await p.locator('#send').isDisabled());
   assert.equal(uploads.length, n);

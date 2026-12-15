@@ -135,7 +135,7 @@ body.panda-playing .world-hint {
   content: '▼';
 }
 .panda-stick:focus-visible {
-  outline: 3px solid #729260;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 3px;
 }
 .panda-stick.is-dragging {
@@ -186,7 +186,7 @@ body.panda-playing .world-hint {
 }
 .panda-action:focus-visible,
 .panda-control-utilities button:focus-visible {
-  outline: 3px solid #729260;
+  outline: 3px solid var(--accent, #446f48);
   outline-offset: 3px;
 }
 .panda-jump {

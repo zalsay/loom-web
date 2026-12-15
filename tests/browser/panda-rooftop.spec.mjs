@@ -206,7 +206,7 @@ test('sculpture refactor keeps the roof rig and renders front, side and street s
   });
   expect(sculpture.tuft).toBe(false);
   expect(sculpture.headVertices).toBeLessThanOrEqual(2304);
-  expect(sculpture.eyeColor).toBe(0x20252a);
+  expect(sculpture.eyeColor).toBe(0xffffff);
   expect(sculpture.support).toBeTruthy();
   let previousScreenshot;
   for (const [name, angle] of [

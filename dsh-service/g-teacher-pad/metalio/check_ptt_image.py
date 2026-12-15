@@ -69,16 +69,16 @@ for offset, filename in sorted(segments.items()):
 assert last == len(image)
 app = (build / manifest['app']['file']).read_bytes()
 assert int(manifest['app']['offset'], 0) == partitions['ota_0'][0] and app[0] == 0xe9
-labels = ('G 老师', '玩小鸭', '我的项目', '家长设置', '按住 AI 键说话', '正在录音',
+labels = ('G 老师', '玩小鸭', '我的项目', '家长设置',
           'POST /model-request/v1/responses HTTP/1.1', 'gteacher_cfg')
 if args.variant == 'bound':
-    labels += ('赛博鸭绑定码', '获取绑定码', '绑定后，语音用量计入绑定账号。', 'identity_v1',
+    labels += ('重播', '加载中', '赛博鸭绑定码', '获取绑定码', '绑定后，语音用量计入绑定账号。', 'identity_v1',
                'gt_binding', '/pi-api/api/devices/flashduck/pairing/', 'Authorization: FlashDuck ',
                'flashduck_device_not_bound', 'voice_billing_denied')
     for absent in ('mr_token', '未配置试用语音凭据'):
         assert absent.encode() not in app, absent
 else:
-    labels += ('未配置试用语音凭据',)
+    labels += ('按住 AI 键说话', '正在录音', '未配置试用语音凭据')
 for label in labels:
     assert label.encode() in app, label
 print(f'{manifest["app"]["file"]}: {len(app):,} bytes; SHA-256 {hashlib.sha256(app).hexdigest()}')
