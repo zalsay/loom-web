@@ -46,13 +46,61 @@ def test_provisioning(root):
         assert not (root / "invalid").exists()
 
 
+def test_agent_config(root):
+    import runpy
+    api = runpy.run_path(str(FIRMWARE / 'make-agent-config.py'))
+    import base64, json, time
+    def jwt(aud, exp=3600):
+        enc = lambda x: base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
+        return '.'.join((enc({'alg':'RS256'}), enc({'aud':aud,'exp':int(time.time())+exp}), 'testsig'))
+    fields = ('Lab, wifi', 'example"password', jwt('edu-api'))
+    values = api['validate'](*fields)
+    private = root / 'agent-private'
+    api['write_config'](private, values)
+    assert private.stat().st_mode & 0o077 == 0
+    file = private / 'agent.csv'
+    assert file.stat().st_mode & 0o077 == 0
+    with file.open(newline='') as fd:
+        rows = list(csv.reader(fd))
+    assert rows[:2] == [['key', 'type', 'encoding', 'value'], ['agent_cfg', 'namespace', '', '']]
+    assert [row[3] for row in rows[2:]] == list(fields)
+    assert [row[0] for row in rows[2:]] == ['ssid', 'psk', 'edu_token']
+    assert api['validate'](*fields[:2]) == api['validate_wifi'](*fields[:2])
+    assert api['validate'](*fields[:2], edu_token=fields[2])[-1] == ('edu_token', fields[2])
+    help_text = subprocess.check_output([sys.executable, str(FIRMWARE / 'make-agent-config.py'), '--help'], text=True)
+    assert 'omit the optional edu-api access token' in ' '.join(help_text.split())
+    assert 'alias' not in help_text
+    assert api['validate_wifi'](*fields[:2]) == [('ssid', fields[0]), ('psk', fields[1])]
+    try:
+        api['validate_wifi']('Lab', 'too-short'[:7])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('invalid pairing-only Wi-Fi credentials were accepted')
+    try:
+        api['write_config'](private, values)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError('refused overwrite expected')
+    for idx, invalid in ((0, '长' * 11), (1, 'short'), (2, 'legacy-api-key'), (2, jwt('edu-api', -60)), (2, jwt('model-request'))):
+        args = list(fields); args[idx] = invalid
+        try:
+            api['validate'](*args)
+        except ValueError:
+            continue
+        raise AssertionError('invalid Agent config was accepted')
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="flashduck-test-") as temp:
         root = Path(temp)
         test_c(root)
         test_provisioning(root)
-    subprocess.run([sys.executable, str(FIRMWARE / "tests" / "test-display.py")], check=True)
-    print("PASS: hotspot credentials, mode transitions, motion bounds/interpolation, calibration and LCD tests")
+        test_agent_config(root)
+    for name in ("test-display.py", "test-remote-actions.py", "test-mic-cam.py", "test-voice.py", "test-mode-persistence.py"):
+        subprocess.run([sys.executable, str(FIRMWARE / "tests" / name)], check=True)
+    print("PASS: hotspot credentials, voice mode transitions, motion bounds, calibration, LCD and microphone tests")
 
 
 if __name__ == "__main__":

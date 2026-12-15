@@ -7,6 +7,14 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# Dedicated offline wake word plus the Mandarin post-wake command recognizer.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_MODEL_IN_FLASH=y
+CONFIG_SR_WN_WN9_XIAOYAXIAOYA_TTS2=y
+CONFIG_SR_MN_CN_MULTINET6_QUANT=y
+CONFIG_SR_MN_EN_NONE=y
 
 # Standalone images only. Never reuse the Voice firmware's layout.
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
@@ -21,20 +29,22 @@ CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
 CONFIG_FREERTOS_HZ=1000
 
 CONFIG_ESP_WIFI_ENABLED=y
+# AI-only: separate FlashDuck peripheral and Chromecast HID central links.
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 CONFIG_BT_ENABLED=y
 CONFIG_BT_CONTROLLER_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
 CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
-# CONFIG_BT_NIMBLE_ROLE_CENTRAL is not set
-# CONFIG_BT_NIMBLE_ROLE_OBSERVER is not set
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 CONFIG_BT_NIMBLE_GAP_SERVICE=y
 CONFIG_BT_NIMBLE_GATT_SERVER=y
-CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_GATT_CLIENT=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
 
-# Mode 1, Level 4: authenticated 128-bit LE Secure Connections only.
-# Application must still enforce MITM, bonding and authorized peer access.
+# The peripheral requires authenticated 128-bit LE Secure Connections.
+# Outbound Chromecast pairing permits SC Just Works; Legacy needs a separate opt-in build.
 CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
 # CONFIG_BT_NIMBLE_SM_LEGACY is not set
 CONFIG_BT_NIMBLE_SM_SC=y
@@ -42,5 +52,22 @@ CONFIG_BT_NIMBLE_SM_SC=y
 CONFIG_BT_NIMBLE_SM_SC_ONLY=1
 CONFIG_BT_NIMBLE_SM_LVL=3
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
-CONFIG_BT_NIMBLE_MAX_BONDS=1
+CONFIG_BT_NIMBLE_MAX_BONDS=2
 # CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION is not set
+
+# The board's LLM adapter only accepts TLS with a verified peer certificate.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# Let mbedTLS build a trusted path through cross-signed public CA chains.
+# The Responses endpoint currently sends the Let's Encrypt YE/ECDSA chain.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+# WakeNet + MultiNet + Wi-Fi + NimBLE leave too little contiguous internal
+# RAM for mbedTLS record buffers. CPU/software TLS can allocate from PSRAM
+# without lowering the record size or relaxing peer verification.
+# CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC is not set
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# With IDF 6.0.1 on CAM, software SHA/MPI restores certificate verification;
+# software AES also restores readable HTTP replies over TLS. Keep verification on.
+# CONFIG_MBEDTLS_HARDWARE_SHA is not set
+# CONFIG_MBEDTLS_HARDWARE_MPI is not set
+# CONFIG_MBEDTLS_HARDWARE_AES is not set

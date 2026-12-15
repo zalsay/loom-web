@@ -1,0 +1,2 @@
+# Opt-in test build only. Retain SM_SC_ONLY=1, key size and security defaults.
+CONFIG_BT_NIMBLE_SM_LEGACY=y

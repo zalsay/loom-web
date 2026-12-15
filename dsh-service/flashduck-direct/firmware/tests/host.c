@@ -6,6 +6,7 @@
 #include "direct_hotspot.h"
 #include "direct_mode.h"
 #include "direct_motion.h"
+#include "direct_voice_test.h"
 
 static void test_motion(void)
 {
@@ -43,40 +44,60 @@ static void test_motion(void)
 
 static void test_mode(void)
 {
-    direct_mode_state_t state;
-    const uint8_t peer_a[] = {0, 1, 2, 3, 4, 5, 6};
-    const uint8_t peer_b[] = {1, 1, 2, 3, 4, 5, 0xc6};
-    const uint8_t peer_rotating[] = {1, 1, 2, 3, 4, 5, 0x46};
-    const uint8_t peer_bad_type[] = {2, 1, 2, 3, 4, 5, 6};
-    const uint8_t peer_zero[7] = {0};
-    assert(direct_peer_id_valid(peer_a) && direct_peer_id_valid(peer_b));
-    assert(!direct_peer_id_valid(NULL) && !direct_peer_id_valid(peer_zero));
-    assert(!direct_peer_id_valid(peer_rotating) && !direct_peer_id_valid(peer_bad_type));
-    direct_mode_init(&state, NULL);
-    assert(state.mode == DIRECT_AP && direct_mode_can_move(&state));
-    assert(!direct_mode_peer_allowed(&state, peer_a));
-    assert(!direct_mode_can_commit(&state, 0, peer_a));
-    assert(!direct_mode_start_pairing(&state, 0, false));
-    assert(!direct_mode_start_pairing(&state, UINT64_MAX, true));
-    assert(direct_mode_start_pairing(&state, 42, true));
-    const uint64_t deadline = 42u + DIRECT_PAIR_WINDOW_MS;
-    assert(state.mode == DIRECT_PAIRING && !direct_mode_can_move(&state));
-    assert(state.deadline_ms == deadline);
-    assert(!direct_mode_start_pairing(&state, 43, true));
-    assert(!direct_mode_peer_allowed(&state, peer_a));
-    assert(!direct_mode_pairing_expired(&state, deadline - 1));
-    assert(direct_mode_can_commit(&state, deadline - 1, peer_a));
-    assert(!direct_mode_can_commit(&state, deadline - 1, peer_rotating));
-    assert(direct_mode_pairing_expired(&state, deadline));
-    assert(!direct_mode_can_commit(&state, deadline, peer_a));
-    direct_mode_init(&state, peer_a);
-    assert(state.mode == DIRECT_BLE && direct_mode_can_move(&state));
-    assert(direct_mode_peer_allowed(&state, peer_a));
-    assert(!direct_mode_peer_allowed(&state, peer_b));
-    assert(!direct_mode_start_pairing(&state, 0, true));
-    state.mode = DIRECT_RESTARTING;
-    assert(!direct_mode_can_move(&state) && !direct_mode_peer_allowed(&state, peer_a));
-    assert(!direct_mode_can_commit(&state, 0, peer_a));
+    assert(direct_mode_boot(0) == DIRECT_AP && direct_mode_boot(1) == DIRECT_AI);
+    assert(direct_mode_boot(DIRECT_BOOT_AI_VOICE_TEST) == DIRECT_AI);
+    for (int bad = 2; bad < 256; ++bad)
+        if (bad != DIRECT_BOOT_AI_VOICE_TEST) assert(direct_mode_boot((uint8_t)bad) == DIRECT_AP);
+    for (int current = DIRECT_AP; current <= DIRECT_RESTARTING; ++current) {
+        assert(direct_mode_can_move(current) == (current == DIRECT_AP));
+        for (int wanted = DIRECT_AP; wanted <= DIRECT_RESTARTING; ++wanted) {
+            const direct_mode_action_t expected = current > DIRECT_AI || wanted > DIRECT_AI ? DIRECT_MODE_DENY :
+                    current == wanted ? DIRECT_MODE_STAY : DIRECT_MODE_SWITCH;
+            assert(direct_mode_decide(current, wanted) == expected);
+        }
+    }
+    assert(direct_mode_decide(DIRECT_AP, (direct_mode_t)255) == DIRECT_MODE_DENY);
+}
+
+static void test_voice_lcd(void)
+{
+    direct_voice_test_t test = {0};
+    char label[DIRECT_VOICE_TEST_LABEL_CAP];
+    direct_voice_test_label(&test, 1000, true, label);
+    assert(!label[0]);
+    test = (direct_voice_test_t){.phase = DIRECT_VOICE_TEST_QUIET, .until_ms = 21000};
+    #define EXPECT(ms, repeat, text) do { \
+        direct_voice_test_label(&test, ms, repeat, label); \
+        assert(strcmp(label, text) == 0); \
+    } while (0)
+    EXPECT(1000, false, "QUIET 20S");
+    EXPECT(20999, true, "QUIET 1S");
+    EXPECT(21000, true, "WAIT QUIET"); /* Earlier hit is not counted as the deliberate utterance. */
+    EXPECT(21200, false, "SAY WAKE");
+    EXPECT(23000, true, "WAIT 8S");
+    EXPECT(29001, false, "WAIT 2S"); /* Display-only; independent of the voice worker. */
+    EXPECT(30999, false, "WAIT 1S");
+    EXPECT(31000, false, "");
+    EXPECT(32500, true, "");
+    EXPECT(39000, false, "");
+    #undef EXPECT
+}
+
+static void test_wake_feedback(void)
+{
+    direct_wake_feedback_t view = {0};
+    assert(!direct_wake_feedback_label(&view, 99, 0));
+    const unsigned first = DIRECT_WAKE_FEEDBACK_STEP;
+    assert(!strcmp(direct_wake_feedback_label(&view, 100, first), "WAKE OK"));
+    assert(!strcmp(direct_wake_feedback_label(&view, 2099, first), "WAKE OK"));
+    assert(!direct_wake_feedback_label(&view, 2100, first));
+    const unsigned failed = first | DIRECT_WAKE_FEEDBACK_ERROR;
+    assert(!strcmp(direct_wake_feedback_label(&view, 2190, failed), "CUE ERROR"));
+    assert(!strcmp(direct_wake_feedback_label(&view, 4189, failed), "CUE ERROR"));
+    assert(!direct_wake_feedback_label(&view, 4190, failed));
+    const unsigned second = first + DIRECT_WAKE_FEEDBACK_STEP;
+    assert(!strcmp(direct_wake_feedback_label(&view, 5000, second), "WAKE OK"));
+    assert(!direct_wake_feedback_label(&view, 7000, second));
 }
 
 int main(void)
@@ -85,4 +106,6 @@ int main(void)
     assert(strcmp(DIRECT_HOTSPOT_HOST, "192.168.4.1") == 0);
     test_motion();
     test_mode();
+    test_voice_lcd();
+    test_wake_feedback();
 }

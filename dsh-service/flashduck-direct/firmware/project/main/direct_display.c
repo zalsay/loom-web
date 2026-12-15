@@ -6,8 +6,10 @@
  * motor API, logging or external fonts. */
 #include "direct_display.h"
 #include "direct_hotspot.h"
+#include "direct_pairing_wire.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #define SIDE 240
@@ -22,6 +24,7 @@ typedef struct { char symbol; uint8_t row[7]; } glyph_t;
 static const glyph_t font[] = {
     {' ',{0,0,0,0,0,0,0}}, {'-',{0,0,0,31,0,0,0}},
     {'.',{0,0,0,0,0,6,6}}, {':',{0,6,6,0,6,6,0}}, {'/',{1,1,2,4,8,16,16}},
+    {'+',{0,4,4,31,4,4,0}},
     {'0',{14,17,19,21,25,17,14}}, {'1',{4,12,4,4,4,4,14}},
     {'2',{14,17,1,2,4,8,31}}, {'3',{30,1,1,14,1,1,30}},
     {'4',{2,6,10,18,31,2,2}}, {'5',{31,16,16,30,1,1,30}},
@@ -31,14 +34,20 @@ static const glyph_t font[] = {
     {'C',{14,17,16,16,16,17,14}}, {'D',{28,18,17,17,17,18,28}},
     {'E',{31,16,16,30,16,16,31}}, {'F',{31,16,16,30,16,16,16}},
     {'H',{17,17,17,31,17,17,17}}, {'I',{14,4,4,4,4,4,14}},
+    {'K',{17,18,20,24,20,18,17}}, {'U',{17,17,17,17,17,17,14}},
     {'L',{16,16,16,16,16,16,31}}, {'M',{17,27,21,21,17,17,17}},
     {'O',{14,17,17,17,17,17,14}}, {'P',{30,17,17,30,16,16,16}},
     {'R',{30,17,17,30,20,18,17}}, {'S',{15,16,16,14,1,1,30}},
-    {'T',{31,4,4,4,4,4,4}}, {'W',{17,17,17,21,21,27,17}},
+    {'T',{31,4,4,4,4,4,4}}, {'V',{17,17,17,17,17,10,4}}, {'Y',{17,17,10,4,4,4,4}},
+    {'G',{14,17,16,23,17,17,14}}, {'N',{17,25,25,21,19,19,17}}, {'W',{17,17,17,21,21,27,17}},
+    {'J',{7,2,2,2,2,18,12}}, {'Q',{14,17,17,17,21,18,13}},
+    {'X',{17,17,10,4,10,17,17}}, {'Z',{31,1,2,4,8,16,31}},
     {'a',{0,0,14,1,15,17,15}}, {'c',{0,0,14,17,16,17,14}},
     {'h',{16,16,22,25,17,17,17}}, {'k',{16,16,18,20,24,20,18}},
     {'l',{12,4,4,4,4,4,14}}, {'p',{0,0,30,17,30,16,16}},
     {'s',{0,0,15,16,14,1,30}}, {'t',{8,8,30,8,8,9,6}}, {'u',{0,0,17,17,17,19,13}},
+    {'e',{0,0,14,17,31,16,14}}, {'g',{0,0,15,17,15,1,14}}, {'i',{4,0,12,4,4,4,14}},
+    {'n',{0,0,30,17,17,17,17}}, {'r',{0,0,22,25,16,16,16}}, {'y',{0,0,17,17,15,1,14}},
 };
 
 static const uint8_t *glyph(char ch)
@@ -56,7 +65,7 @@ static bool layout_ok(const line_t *lines, size_t count)
 {
     for (size_t i = 0; i < count; ++i) {
         const line_t *l = &lines[i];
-        if (!l->text || !l->scale || l->scale > 3 || !l->text[0]) return false;
+        if (!l->text || !l->scale || l->scale > 5 || !l->text[0]) return false;
         size_t n = 0;
         while (l->text[n]) {
             if (++n > 32 || !glyph(l->text[n-1])) return false;
@@ -97,10 +106,10 @@ static void render_band(uint8_t *pixels, unsigned top, const line_t *lines, size
 
 static esp_err_t device_present(const line_t *lines, size_t count);
 
-esp_err_t direct_display_ap(const char *ssid, const char *password)
+static esp_err_t ap_page(const char *ssid, const char *password, const char *title)
 {
     const line_t lines[] = {
-        {"WI-FI HOTSPOT",34,2,AQUA}, {"SSID",64,2,AQUA}, {ssid,83,2,WHITE},
+        {title,34,2,AQUA}, {"SSID",64,2,AQUA}, {ssid,83,2,WHITE},
         {"PASSWORD",111,2,AQUA}, {password,130,3,WHITE}, {"http://",163,2,AQUA},
         {DIRECT_HOTSPOT_HOST "/",183,2,WHITE},
     };
@@ -108,10 +117,88 @@ esp_err_t direct_display_ap(const char *ssid, const char *password)
     return device_present(lines, COUNT(lines));
 }
 
-esp_err_t direct_display_ble(void)
+esp_err_t direct_display_ap(const char *ssid, const char *password)
 {
-    const line_t lines[] = {{"FlashDuck",87,2,AQUA}, {"BLE MODE",120,3,WHITE}};
+    return ap_page(ssid, password, "CONFIG MODE");
+}
+
+esp_err_t direct_display_ap_voice(const char *ssid, const char *password)
+{
+    return ap_page(ssid, password, "VOICE: CONFIG");
+}
+
+static esp_err_t ai_page(const char *status, const char *feedback, const char *remote, uint16_t color)
+{
+    line_t lines[5] = {
+        {"DUCKCLAW",remote ? 38 : 66,2,AQUA}, {"AI MODE",96,3,WHITE}, {status,145,2,AQUA},
+    };
+    size_t count = 3;
+    if (remote) lines[count++] = (line_t){remote,64,2,color};
+    if (feedback) lines[count++] = (line_t){feedback,176,2,WHITE};
+    if (!layout_ok(lines, count)) return ESP_ERR_INVALID_ARG;
+    return device_present(lines, count);
+}
+
+esp_err_t direct_display_ai_feedback(const char *status, const char *feedback, direct_ble_remote_link_t remote)
+{
+    switch (remote) {
+    case DIRECT_BLE_REMOTE_OFFLINE: return ai_page(status, feedback, "REMOTE OFFLINE", 0xa534);
+    case DIRECT_BLE_REMOTE_CONNECTING: return ai_page(status, feedback, "REMOTE CONNECTING", 0xfd20);
+    case DIRECT_BLE_REMOTE_CONNECTED: return ai_page(status, feedback, "REMOTE CONNECTED", 0x7fe0);
+    default: return ESP_ERR_INVALID_ARG;
+    }
+}
+
+esp_err_t direct_display_ai(const char *status)
+{
+    return ai_page(status, NULL, NULL, 0);
+}
+
+esp_err_t direct_display_pairing(const char *code, unsigned seconds)
+{
+    if (!direct_pairing_code_valid(code) || !seconds || seconds > DIRECT_PAIRING_TTL_S) return ESP_ERR_INVALID_ARG;
+    char remaining[6];
+    snprintf(remaining, sizeof(remaining), "%u:%02u", seconds / 60, seconds % 60);
+    const line_t lines[] = {{"PAIR DUCK",46,2,AQUA}, {code,83,5,WHITE},
+                            {remaining,135,3,WHITE}, {"MY DEVICES",178,2,AQUA}};
+    if (!layout_ok(lines, COUNT(lines))) return ESP_ERR_INVALID_ARG;
     return device_present(lines, COUNT(lines));
+}
+
+esp_err_t direct_display_ble_pairing(const char *code, unsigned seconds)
+{
+    if (!code || strlen(code) != 6 || !seconds || seconds > 300) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < 6; ++i) if (code[i] < '0' || code[i] > '9') return ESP_ERR_INVALID_ARG;
+    char remaining[6];
+    snprintf(remaining, sizeof(remaining), "%u:%02u", seconds / 60, seconds % 60);
+    const line_t lines[] = {{"BLE PAIR",46,2,AQUA}, {code,83,5,WHITE},
+                            {remaining,135,3,WHITE}, {"LOCAL REMOTE",178,2,AQUA}};
+    if (!layout_ok(lines, COUNT(lines))) return ESP_ERR_INVALID_ARG;
+    return device_present(lines, COUNT(lines));
+}
+
+esp_err_t direct_display_chromecast(direct_ble_search_state_t state)
+{
+    const char *status;
+    switch (state) {
+    case DIRECT_BLE_SEARCHING: status = "SEARCHING"; break;
+    case DIRECT_BLE_SEARCH_CONNECTING: status = "CONNECTING"; break;
+    case DIRECT_BLE_SEARCH_PAIRING: status = "PAIRING"; break;
+    case DIRECT_BLE_SEARCH_NOT_FOUND: status = "NOT FOUND"; break;
+    case DIRECT_BLE_SEARCH_ERROR: status = "SEARCH ERROR"; break;
+    case DIRECT_BLE_SEARCH_CONNECT_ERROR: status = "CONNECT ERROR"; break;
+    case DIRECT_BLE_SEARCH_PAIR_ERROR: status = "PAIR ERROR"; break;
+    case DIRECT_BLE_SEARCH_BUSY: status = "REMOTE BUSY"; break;
+    default: return ESP_ERR_INVALID_ARG;
+    }
+    const bool guide = state == DIRECT_BLE_SEARCHING;
+    const bool wait = state == DIRECT_BLE_SEARCH_CONNECTING || state == DIRECT_BLE_SEARCH_PAIRING;
+    const line_t lines[] = {{"CHROMECAST",58,2,AQUA}, {status,94,2,WHITE},
+                            {guide ? "HOLD" : wait ? "PLEASE WAIT" : "TRY AGAIN",134,2,AQUA},
+                            {"HOME + BACK",162,2,WHITE}};
+    const size_t count = guide ? COUNT(lines) : COUNT(lines) - 1;
+    if (!layout_ok(lines, count)) return ESP_ERR_INVALID_ARG;
+    return device_present(lines, count);
 }
 
 #ifndef DIRECT_DISPLAY_RENDER_TEST

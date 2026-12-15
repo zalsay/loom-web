@@ -7,7 +7,10 @@
 
 #include "direct_app.h"
 #include "direct_hotspot.h"
+#include "direct_wifi.h"
+#include "duck_json.h"
 #include "esp_http_server.h"
+#include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -21,7 +24,6 @@
 #define NONCE_MARKER "@@FLASHDUCK_NONCE@@"
 #define TOKEN_LEN 32
 #define MOVE_GUARD_US INT64_C(750000)
-#define PAIR_GUARD_US INT64_C(10000000)
 
 /* CMake: EMBED_TXTFILES "gamepad.html" (includes a trailing NUL). */
 extern const char gamepad_html[] __asm__("_binary_gamepad_html_start");
@@ -30,7 +32,7 @@ static httpd_handle_t s_server;
 static char s_csrf[TOKEN_LEN + 1];
 /* ESP HTTP Server dispatches synchronous handlers serially on its own task. */
 static int64_t s_next_move_us;
-static int64_t s_next_pair_us;
+static bool s_switching;
 
 static void random_token(char out[TOKEN_LEN + 1])
 {
@@ -85,7 +87,7 @@ static bool ap_host(httpd_req_t *req)
     return header_is(req, "Host", AP_HOST, AP_HOST ":80");
 }
 
-static bool authorized_post(httpd_req_t *req)
+static bool authorized_request(httpd_req_t *req)
 {
     char token[TOKEN_LEN + 1];
     if (!ap_host(req)) {
@@ -156,7 +158,7 @@ static esp_err_t gamepad_get(httpd_req_t *req)
 
 static esp_err_t move_post(httpd_req_t *req)
 {
-    if (strcmp(req->uri, "/api/move") != 0 || !authorized_post(req)) {
+    if (strcmp(req->uri, "/api/move") != 0 || !authorized_request(req)) {
         return reject(req, "403 Forbidden", "{\"error\":\"forbidden\"}");
     }
     if (!has_body_size(req, 1) || !header_is(req, "Content-Type", "text/plain", NULL)) {
@@ -178,32 +180,123 @@ static esp_err_t move_post(httpd_req_t *req)
     return reply_json(req, "202 Accepted", "{\"accepted\":true}");
 }
 
-static esp_err_t pairing_post(httpd_req_t *req)
+/* Returns the complete body length or zero. Do not keep partial credentials. */
+static size_t receive_json(httpd_req_t *req, char *body, size_t capacity)
 {
-    if (strcmp(req->uri, "/api/pairing") != 0 || !authorized_post(req)) {
+    const size_t length = req->content_len;
+    if (!length || length >= capacity || !has_body_size(req, length) ||
+        !header_is(req, "Content-Type", "application/json", NULL)) return 0;
+    size_t received = 0;
+    const int64_t deadline = esp_timer_get_time() + INT64_C(2000000);
+    while (received < length && esp_timer_get_time() < deadline) {
+        const int n = httpd_req_recv(req, body + received, length - received);
+        if (n <= 0) break;
+        received += (size_t)n;
+    }
+    if (received != length) {
+        direct_wifi_clear(body, received);
+        return 0;
+    }
+    body[received] = '\0';
+    return received;
+}
+
+static esp_err_t unavailable(httpd_req_t *req)
+{
+    return reject(req, "409 Conflict", "{\"error\":\"mode_unavailable\"}");
+}
+
+static esp_err_t storage_error(httpd_req_t *req)
+{
+    return reject(req, "503 Service Unavailable", "{\"error\":\"storage_error\"}");
+}
+
+static esp_err_t wifi_get(httpd_req_t *req)
+{
+    if (strcmp(req->uri, "/api/wifi") != 0 || !authorized_request(req)) {
         return reject(req, "403 Forbidden", "{\"error\":\"forbidden\"}");
     }
     if (!has_body_size(req, 0)) {
-        return reject(req, "400 Bad Request", "{\"error\":\"bad_pairing_request\"}");
+        return reject(req, "400 Bad Request", "{\"error\":\"bad_request\"}");
     }
-    int64_t now_us = esp_timer_get_time();
-    if (now_us < s_next_pair_us) {
-        return reject(req, "429 Too Many Requests", "{\"error\":\"slow_down\"}");
+    if (s_switching) return unavailable(req);
+    direct_wifi_profile_t profiles[DIRECT_WIFI_PROFILE_MAX];
+    size_t count;
+    uint8_t selected;
+    if (direct_wifi_list(profiles, &count, &selected) != ESP_OK) return storage_error(req);
+    cJSON *root = cJSON_CreateObject();
+    cJSON *entries = cJSON_AddArrayToObject(root, "profiles");
+    bool ok = entries && (selected == DIRECT_WIFI_NO_PROFILE
+        ? cJSON_AddNullToObject(root, "selected") : cJSON_AddNumberToObject(root, "selected", selected));
+    for (size_t i = 0; ok && i < count; ++i) {
+        cJSON *entry = cJSON_CreateObject();
+        ok = entry && cJSON_AddNumberToObject(entry, "id", profiles[i].id) &&
+             cJSON_AddStringToObject(entry, "ssid", profiles[i].ssid) && cJSON_AddItemToArray(entries, entry);
+        if (!ok) cJSON_Delete(entry);
     }
-    s_next_pair_us = now_us + PAIR_GUARD_US;
-    uint32_t passkey = UINT32_MAX;
-    if (direct_app_begin_pairing(&passkey) != ESP_OK) {
-        return reject(req, "409 Conflict", "{\"error\":\"pairing_unavailable\"}");
+    char *json = ok ? cJSON_PrintUnformatted(root) : NULL;
+    cJSON_Delete(root);
+    if (!json) return reject(req, "503 Service Unavailable", "{\"error\":\"list_unavailable\"}");
+    const esp_err_t replied = reply_json(req, "200 OK", json);
+    cJSON_free(json);
+    return replied;
+}
+
+static esp_err_t wifi_post(httpd_req_t *req)
+{
+    if (strcmp(req->uri, "/api/wifi") != 0 || !authorized_request(req)) {
+        return reject(req, "403 Forbidden", "{\"error\":\"forbidden\"}");
     }
-    if (passkey > 999999) {
-        return reject(req, "500 Internal Server Error", "{\"error\":\"invalid_passkey\"}");
+    if (s_switching) return unavailable(req);
+    char body[DIRECT_WIFI_JSON_MAX + 1];
+    const size_t received = receive_json(req, body, sizeof(body));
+    if (!received) return reject(req, "400 Bad Request", "{\"error\":\"bad_request\"}");
+    direct_wifi_config_t config;
+    esp_err_t err = direct_wifi_parse(body, received, &config);
+    direct_wifi_clear(body, received);
+    uint8_t id;
+    if (err == ESP_OK) err = direct_wifi_save(&config, &id);
+    direct_wifi_clear(&config, sizeof(config));
+    if (err == ESP_ERR_INVALID_ARG) {
+        return reject(req, "400 Bad Request", "{\"error\":\"invalid_wifi\"}");
     }
-    char body[24];
-    int n = snprintf(body, sizeof(body), "{\"passkey\":\"%06lu\"}", (unsigned long)passkey);
-    if (n < 0 || (size_t)n >= sizeof(body)) {
-        return ESP_FAIL;
+    if (err == ESP_ERR_NO_MEM) {
+        return reject(req, "409 Conflict", "{\"error\":\"wifi_list_full\"}");
     }
-    return reply_json(req, "200 OK", body);
+    if (err != ESP_OK) return storage_error(req);
+    char json[32];
+    snprintf(json, sizeof(json), "{\"saved\":true,\"id\":%u}", (unsigned)id);
+    ESP_LOGI("duck_web", "Wi-Fi settings saved (profile %u)", (unsigned)id);
+    return reply_json(req, "200 OK", json);
+}
+
+static esp_err_t ai_post(httpd_req_t *req)
+{
+    if (strcmp(req->uri, "/api/mode/ai") != 0 || !authorized_request(req)) {
+        return reject(req, "403 Forbidden", "{\"error\":\"forbidden\"}");
+    }
+    if (s_switching) return unavailable(req);
+    char body[64];
+    const size_t received = receive_json(req, body, sizeof(body));
+    cJSON *root = received && !memchr(body, '\0', received) ? duck_port_parse_json(body) : NULL;
+    const cJSON *id_node = cJSON_GetObjectItemCaseSensitive(root, "id");
+    const cJSON *test_node = cJSON_GetObjectItemCaseSensitive(root, "voice_test");
+    const bool valid_id = cJSON_IsObject(root) && cJSON_GetArraySize(root) == (test_node ? 2 : 1) &&
+        (!test_node || cJSON_IsBool(test_node)) && cJSON_IsNumber(id_node) &&
+        id_node->valuedouble == id_node->valueint && id_node->valueint >= 0 && id_node->valueint < DIRECT_WIFI_PROFILE_MAX;
+    const uint8_t id = valid_id ? (uint8_t)id_node->valueint : DIRECT_WIFI_NO_PROFILE;
+    const bool voice_test = cJSON_IsTrue(test_node);
+    cJSON_Delete(root);
+    if (!valid_id) return reject(req, "400 Bad Request", "{\"error\":\"bad_request\"}");
+    const esp_err_t err = direct_wifi_select(id);
+    if (err == ESP_ERR_NOT_FOUND) {
+        return reject(req, "409 Conflict", "{\"error\":\"wifi_required\"}");
+    }
+    if (err != ESP_OK) return storage_error(req);
+    if (!direct_app_start_ai(voice_test)) return unavailable(req);
+    s_switching = true;
+    ESP_LOGI("duck_web", "AI mode switch accepted (profile %u)", (unsigned)id);
+    return reply_json(req, "202 Accepted", "{\"accepted\":true}");
 }
 
 esp_err_t direct_web_start(const char *ssid, const char *password)
@@ -211,7 +304,9 @@ esp_err_t direct_web_start(const char *ssid, const char *password)
     static const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = gamepad_get},
         {.uri = "/api/move", .method = HTTP_POST, .handler = move_post},
-        {.uri = "/api/pairing", .method = HTTP_POST, .handler = pairing_post},
+        {.uri = "/api/wifi", .method = HTTP_GET, .handler = wifi_get},
+        {.uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_post},
+        {.uri = "/api/mode/ai", .method = HTTP_POST, .handler = ai_post},
     };
     if (s_server != NULL) {
         return ESP_ERR_INVALID_STATE;
@@ -272,7 +367,7 @@ esp_err_t direct_web_start(const char *ssid, const char *password)
     /* Generate only after enabling the Wi-Fi RF entropy source. */
     random_token(s_csrf);
     s_next_move_us = 0;
-    s_next_pair_us = 0;
+    s_switching = false;
     httpd_config_t http = HTTPD_DEFAULT_CONFIG();
     http.stack_size = 6144;
     http.max_req_hdr_len = 1536;
