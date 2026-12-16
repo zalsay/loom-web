@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.22)
+
+if(NOT FLASHDUCK_BOARD STREQUAL "wooden-dog-luxiaoban-cam")
+    message(FATAL_ERROR "Select the exact dog board with -DFLASHDUCK_BOARD=wooden-dog-luxiaoban-cam")
+endif()
+set(IDF_TARGET esp32s3 CACHE STRING "Wooden Dog chip")
+if(NOT IDF_TARGET STREQUAL "esp32s3")
+    message(FATAL_ERROR "Wooden Dog requires ESP32-S3")
+endif()
+option(WOODEN_DOG_WAKE "Enable offline wake with an external I2S microphone" OFF)
+set(dog_partition_file "partitions.csv")
+if(WOODEN_DOG_WAKE)
+    set(dog_partition_file "partitions.wake.csv")
+    set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.wake.defaults")
+    set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/wake")
+    set(COMPONENTS main wake)
+else()
+    set(COMPONENTS main)
+endif()
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(WOODEN_DOG_WAKE "${WOODEN_DOG_WAKE}")
+if(NOT WOODEN_DOG_WAKE)
+    # The stock build has no managed dependencies and must not rewrite the wake lock.
+    idf_build_set_property(IDF_COMPONENT_MANAGER 0)
+endif()
+project(flashduck-wooden-dog)
+
+if(NOT IDF_VERSION_MAJOR EQUAL 6 OR NOT IDF_VERSION_MINOR EQUAL 0 OR NOT IDF_VERSION_PATCH EQUAL 1)
+    message(FATAL_ERROR "The shared BLE bond implementation requires ESP-IDF 6.0.1")
+endif()
+if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_PARTITION_TABLE_CUSTOM_FILENAME STREQUAL "${dog_partition_file}" OR
+   CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_16MB OR
+   NOT CONFIG_ESPTOOLPY_FLASHMODE_QIO OR NOT CONFIG_SPIRAM_MODE_OCT OR NOT CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG OR
+   NOT CONFIG_PARTITION_TABLE_OFFSET EQUAL 0x8000 OR CONFIG_SECURE_BOOT OR CONFIG_SECURE_FLASH_ENC_ENABLED)
+    message(FATAL_ERROR "Unexpected wooden dog board configuration; use a fresh SDKCONFIG")
+endif()

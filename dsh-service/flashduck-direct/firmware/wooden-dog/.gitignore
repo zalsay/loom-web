@@ -1,0 +1,8 @@
+/build/
+/build-wake/
+/sdkconfig
+/sdkconfig.old
+/sdkconfig.wake
+/sdkconfig.wake.old
+/managed_components/
+/connected/managed_components/
