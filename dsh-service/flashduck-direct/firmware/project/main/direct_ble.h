@@ -33,10 +33,12 @@ typedef enum {
     DIRECT_BLE_REMOTE_CONNECTED,
 } direct_ble_remote_link_t;
 
-/* AI mode only. A local BOOT hold permits first-time SC enrollment;
- * the resulting peer is independent of legacy and cloud pairing. Historical move writes remain one byte (0=center,
- * 1=left, 2=right); voice writes are exactly one byte 1 and actions are
- * bounded JSON. Writes synchronously reserve the existing neck-motion or voice slot;
+/* AI mode only. A local BOOT hold permits first-time SC enrollment; the
+ * resulting peer is independent of legacy and cloud pairing. Move writes are
+ * one byte: historical neck 0=center, 1=left, 2=right; gait extension
+ * 3=forward, 4=backward, 5=turn left, 6=turn right (one walk/turn cycle).
+ * Voice writes are exactly one byte 1 and actions are bounded JSON. Writes
+ * synchronously reserve the existing neck-motion, gait or voice slot;
  * callbacks never perform PWM, recording, ASR, model, or TTS work. */
 esp_err_t direct_ble_start(void);
 /* The first AI boot has no authorized peer. A 2–5 s BOOT press opens one

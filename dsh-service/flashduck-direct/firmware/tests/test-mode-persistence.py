@@ -35,6 +35,7 @@ static unsigned sets,commits;
 static bool busy,fault,boot_down;
 static const int motion_task=3;
 static direct_calibration_t calibration;
+static direct_leg_calibration_t leg_calibration;
 static uint16_t target_pulse;
 static uint8_t motion_plan[DIRECT_REMOTE_PLAN_MAX],motion_plan_count,motion_plan_index;
 static unsigned notifies,enrollments;
@@ -91,25 +92,51 @@ static void check_motion(void){
     assert(!direct_app_remote_move(1) && !notifies);
     boot_down=false;
     assert(!direct_app_move(1) && !direct_app_remote_move(3) && !notifies);
+    /* Gait admission stays off until all four leg joints and the neck are
+       independently calibrated. */
+    assert(direct_app_remote_drive(DIRECT_DRIVE_FORWARD) == DIRECT_DRIVE_DISABLED);
+    drive.enabled = true;
+    direct_remote_control_t forward = {0};
+    forward.kind = DIRECT_REMOTE_CONTROL_GAIT;
+    forward.gait.kind = DIRECT_GAIT_WALK;
+    forward.gait.direction = 1;
+    forward.gait.steps = 1;
+    assert(!direct_app_remote_action(&forward) && !busy && !notifies);
+    leg_calibration = (direct_leg_calibration_t){{
+        {1500, 500, 2500}, {1500, 500, 2500}, {1500, 500, 2500}, {1500, 500, 2500},
+    }};
+    assert(direct_app_remote_drive(DIRECT_DRIVE_FORWARD) == DIRECT_DRIVE_ACCEPTED);
+    assert(busy && drive.active == DIRECT_DRIVE_FORWARD && notifies == 1 &&
+           drive.owner == DRIVE_OWNER_CHROMECAST && drive.plan.kind == DIRECT_GAIT_WALK &&
+           drive.plan.steps == 1);
+    assert(!direct_app_remote_action(&forward) && notifies == 1);
+    direct_app_remote_chromecast_stop();
+    assert(drive.stop_requested);
+    drive.active = DIRECT_DRIVE_STOP;
+    drive.owner = DRIVE_OWNER_NONE;
+    drive.stop_requested = false;
+    drive.restart_after_ms = 0;
+    busy = false;
+    const unsigned gait_notifies = notifies;
     assert(direct_app_remote_move(1));
-    assert(busy && notifies==1 && motion_plan_count==1 && motion_plan_index==0 &&
+    assert(busy && notifies==gait_notifies+1 && motion_plan_count==1 && motion_plan_index==0 &&
            motion_plan[0]==1 && target_pulse==1600);
-    assert(!direct_app_remote_move(2) && notifies==1 && target_pulse==1600);
+    assert(!direct_app_remote_move(2) && notifies==gait_notifies+1 && target_pulse==1600);
     busy=false; /* Simulated worker completion; a rejected press was not queued. */
     fault=true;
-    assert(!direct_app_remote_move(2) && notifies==1 && !busy);
+    assert(!direct_app_remote_move(2) && notifies==gait_notifies+1 && !busy);
     fault=false;
     assert(direct_app_remote_move(2));
-    assert(busy && notifies==2 && motion_plan_count==1 && motion_plan[0]==2 && target_pulse==1400);
+    assert(busy && notifies==gait_notifies+2 && motion_plan_count==1 && motion_plan[0]==2 && target_pulse==1400);
     busy=false;
     mode=DIRECT_AP;
-    assert(!direct_app_remote_move(1) && notifies==2 && !busy);
-    assert(direct_app_move(1) && target_pulse==1600 && notifies==3);
+    assert(!direct_app_remote_move(1) && notifies==gait_notifies+2 && !busy);
+    assert(direct_app_move(1) && target_pulse==1600 && notifies==gait_notifies+3);
     busy=false;
     mode=DIRECT_AI;
     handle_button_release(RECOVERY_HOLD_MS);
     assert(mode==DIRECT_RESTARTING && !armed && enrollments==1);
-    assert(!direct_app_remote_move(1) && !busy && notifies==3 && !locked);
+    assert(!direct_app_remote_move(1) && !busy && notifies==gait_notifies+3 && !locked);
     puts("PASS: production motion admission rejects uncalibrated, unarmed, BOOT held, wrong-mode, busy and faulted requests");
 }
 int main(void){
@@ -169,7 +196,7 @@ int main(void){
 
 def main():
     source = (MAIN / 'direct_main.c').read_text()
-    start = source.index('static struct drive_control {')
+    start = source.index('typedef enum { DRIVE_OWNER_NONE,')
     end = source.index('static uint32_t pulse_duty(')
     button_start = source.index('static void handle_button_release(')
     button_end = source.index('static void button_and_watchdog(')
@@ -184,7 +211,7 @@ def main():
         harness.write_text(PRELUDE + defines + '\n' + source[start:end] + source[button_start:button_end] + TEST)
         subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-I', str(MAIN), str(harness), str(MAIN / 'direct_mode.c'),
-                        str(MAIN / 'direct_motion.c'), '-o', str(d / 'check')], check=True)
+                        str(MAIN / 'direct_motion.c'), str(MAIN / 'direct_gait.c'), '-lm', '-o', str(d / 'check')], check=True)
         subprocess.run([str(d / 'check')], check=True, timeout=5)
 
 

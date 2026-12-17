@@ -5,6 +5,7 @@ idf_component_register(
         "direct_chromecast_input.c"
         "direct_chromecast_atvv.c"
         "direct_remote_actions.c"
+        "direct_gait.c"
         "direct_voice.c"
         "direct_mic.c"
         "direct_display.c"

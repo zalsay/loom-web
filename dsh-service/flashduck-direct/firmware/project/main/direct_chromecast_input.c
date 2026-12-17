@@ -154,7 +154,7 @@ static void stop_drive(void)
 {
     if (in.drive_key == DIRECT_CC_KEY_NONE) return;
     in.drive_key = DIRECT_CC_KEY_NONE;
-    (void)direct_app_remote_drive(DIRECT_DRIVE_STOP);
+    direct_app_remote_chromecast_stop();
 }
 
 #endif
@@ -657,8 +657,15 @@ void direct_cc_input_receive(uint16_t conn, uint16_t attr, bool indication, cons
             stop_drive(); /* A malformed report is not a release. */
             return;
         }
-        if (in.drive_key != DIRECT_CC_KEY_NONE && direct_cc_key_usage(buf) != in.drive_key)
-            stop_drive(); /* Release or rollover: never reverse directly. */
+        const direct_cc_key_t report_key = direct_cc_key_usage(buf);
+        if (in.drive_key != DIRECT_CC_KEY_NONE &&
+            (report_key == DIRECT_CC_KEY_NONE || report_key == DIRECT_CC_KEY_OTHER)) {
+            stop_drive(); /* Release: keep the old held identity until re-press. */
+        } else if (in.drive_key != DIRECT_CC_KEY_NONE && report_key != DIRECT_CC_KEY_NONE &&
+                   report_key != in.drive_key) {
+            stop_drive(); /* Rollover: never reverse directly or treat it as a new press. */
+            in.keys.held = true;
+        }
         /* Do not treat an initial held-key snapshot as a new press. */
         if (!in.key_neutral) {
             if (buf[0] == 0 && buf[1] == 0) in.key_neutral = true;
@@ -680,20 +687,22 @@ void direct_cc_input_receive(uint16_t conn, uint16_t attr, bool indication, cons
                 (void)direct_turn_offer_remote_replay();
                 return;
             }
-            const bool turns = key == DIRECT_CC_KEY_LEFT || key == DIRECT_CC_KEY_RIGHT;
-            const bool drive = key == DIRECT_CC_KEY_UP || key == DIRECT_CC_KEY_DOWN;
-            const direct_drive_t drive_command = key == DIRECT_CC_KEY_UP ? DIRECT_DRIVE_FORWARD : DIRECT_DRIVE_BACKWARD;
+            const bool drive = key == DIRECT_CC_KEY_UP || key == DIRECT_CC_KEY_DOWN ||
+                               key == DIRECT_CC_KEY_LEFT || key == DIRECT_CC_KEY_RIGHT;
+            const direct_drive_t drive_command =
+                key == DIRECT_CC_KEY_UP ? DIRECT_DRIVE_FORWARD :
+                key == DIRECT_CC_KEY_DOWN ? DIRECT_DRIVE_BACKWARD :
+                key == DIRECT_CC_KEY_LEFT ? DIRECT_DRIVE_LEFT : DIRECT_DRIVE_RIGHT;
             const direct_drive_result_t drive_result = drive ? direct_app_remote_drive(drive_command) : DIRECT_DRIVE_REJECTED;
             if (drive && drive_result == DIRECT_DRIVE_ACCEPTED) in.drive_key = key;
-            const bool moved = turns && direct_app_remote_move(key == DIRECT_CC_KEY_LEFT ? 1 : 2);
             if (now >= in.key_log_after) {
                 in.key_log_after = now + CC_KEY_LOG_GAP_US;
                 ESP_LOGI(TAG, "Chromecast direction: %s (%s)",
-                         key == DIRECT_CC_KEY_UP ? "up/forward" : key == DIRECT_CC_KEY_DOWN ? "down/backward" :
-                         key == DIRECT_CC_KEY_LEFT ? "left" : "right",
-                         moved ? "motion admitted" : turns ? "motion not admitted" :
-                          drive_result == DIRECT_DRIVE_ACCEPTED ? "drive admitted" :
-                          drive_result == DIRECT_DRIVE_DISABLED ? "drive disabled" : "drive not admitted");
+                         key == DIRECT_CC_KEY_UP ? "up/forward" :
+                         key == DIRECT_CC_KEY_DOWN ? "down/backward" :
+                         key == DIRECT_CC_KEY_LEFT ? "left/turn-left" : "right/turn-right",
+                         drive_result == DIRECT_DRIVE_ACCEPTED ? "drive admitted" :
+                         drive_result == DIRECT_DRIVE_DISABLED ? "drive disabled" : "drive not admitted");
             }
         }
     } else if ((in.stage == ATVV_CAPS || in.stage == ATVV_READY) && endpoint_matches(&in.ctl, attr, indication)) {

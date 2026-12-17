@@ -588,12 +588,12 @@ static int control_access(uint16_t conn, uint16_t attr,
     const size_t length = OS_MBUF_PKTLEN(ctxt->om);
     if (ble_uuid_cmp(ctxt->chr->uuid, &s_action_uuid.u) == 0) {
         char payload[DIRECT_REMOTE_ACTION_MAX];
-        direct_remote_motion_t motion;
+        direct_remote_control_t control;
         if (!length || length > sizeof(payload) || os_mbuf_copydata(ctxt->om, 0, length, payload))
             return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-        const direct_remote_action_result_t result = direct_remote_parse_action(payload, length, &motion);
+        const direct_remote_action_result_t result = direct_remote_parse_action(payload, length, &control);
         if (result != DIRECT_REMOTE_ACTION_OK) return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-        return direct_app_remote_action(&motion) ? 0 : BLE_ATT_ERR_UNLIKELY;
+        return direct_app_remote_action(&control) ? 0 : BLE_ATT_ERR_UNLIKELY;
     }
     uint8_t byte;
     if (length != 1 || os_mbuf_copydata(ctxt->om, 0, 1, &byte)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
@@ -601,8 +601,10 @@ static int control_access(uint16_t conn, uint16_t attr,
         if (byte != 1) return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
         return direct_turn_offer_remote_voice() ? 0 : BLE_ATT_ERR_UNLIKELY;
     }
-    if (byte > 2) return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-    return direct_app_remote_move(byte) ? 0 : BLE_ATT_ERR_UNLIKELY;
+    if (byte <= 2u) return direct_app_remote_move(byte) ? 0 : BLE_ATT_ERR_UNLIKELY;
+    direct_remote_control_t control;
+    if (!direct_remote_parse_gait_byte(byte, &control)) return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
+    return direct_app_remote_action(&control) ? 0 : BLE_ATT_ERR_UNLIKELY;
 }
 
 static const struct ble_gatt_chr_def s_characteristics[] = {
@@ -1326,6 +1328,7 @@ static void reset_connection_state(void)
     s_passkey_injected = false;
     s_store_failed = false;
     s_key_writes = 0;
+    direct_app_remote_control_lost();
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)

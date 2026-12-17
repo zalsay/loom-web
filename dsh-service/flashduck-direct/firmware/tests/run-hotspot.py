@@ -40,6 +40,35 @@ def test_provisioning(root):
                 ["right_us", "data", "u16", str(right)],
             ]
         assert generate(name, right, 1500, left).returncode != 0
+    legs = ("--ll-center-us", "1500", "--ll-zero-us", "2500", "--ll-full-us", "500",
+            "--rl-center-us", "1500", "--rl-zero-us", "500", "--rl-full-us", "2500",
+            "--lf-center-us", "1500", "--lf-zero-us", "500", "--lf-full-us", "2500",
+            "--rf-center-us", "1500", "--rf-zero-us", "2500", "--rf-full-us", "500")
+    result = subprocess.run([sys.executable, str(FIRMWARE / "make-hotspot-provisioning.py"),
+                             str(root / "gait"), "--left-us", "1400", "--center-us", "1500",
+                             "--right-us", "1600", *legs], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    with (root / "gait" / "neck.csv").open(newline="", encoding="utf-8") as f:
+        rows = {row[0]: row[3] for row in list(csv.reader(f))[2:]}
+    assert rows == {
+        "center_us": "1500", "left_us": "1400", "right_us": "1600",
+        "ll_center_us": "1500", "ll_zero_us": "2500", "ll_full_us": "500",
+        "rl_center_us": "1500", "rl_zero_us": "500", "rl_full_us": "2500",
+        "lf_center_us": "1500", "lf_zero_us": "500", "lf_full_us": "2500",
+        "rf_center_us": "1500", "rf_zero_us": "2500", "rf_full_us": "500",
+    }
+    def invalid_legs(*extra):
+        return subprocess.run([
+            sys.executable, str(FIRMWARE / "make-hotspot-provisioning.py"), str(root / "invalid-legs"),
+            "--left-us", "1400", "--center-us", "1500", "--right-us", "1600", *extra,
+        ], capture_output=True, text=True).returncode != 0
+    assert invalid_legs("--ll-center-us", "1500")  # incomplete joint
+    assert invalid_legs(*legs[:11])  # three of four joints
+    assert invalid_legs("--ll-center-us", "500", "--ll-zero-us", "500", "--ll-full-us", "2500",
+                        *legs[3:])
+    assert invalid_legs("--ll-center-us", "1500", "--ll-zero-us", "400", "--ll-full-us", "2500",
+                        *legs[3:])
+    assert not (root / "invalid-legs").exists()
     for left, center, right in ((999, 1000, 1100), (1850, 1900, 2001), (1250, 1400, 1501),
                                 (1450, 1450, 1600), (1450, 1601, 1600)):
         assert generate("invalid", left, center, right).returncode != 0
@@ -98,9 +127,11 @@ def main():
         test_c(root)
         test_provisioning(root)
         test_agent_config(root)
-    for name in ("test-display.py", "test-remote-actions.py", "test-mic-cam.py", "test-voice.py", "test-mode-persistence.py"):
+    for name in ("test-gait.py", "test-display.py", "test-remote-actions.py",
+                 "test-mic-cam.py", "test-voice.py", "test-mode-persistence.py",
+                 "test-chromecast-input.py", "test-lcd-feedback.py"):
         subprocess.run([sys.executable, str(FIRMWARE / "tests" / name)], check=True)
-    print("PASS: hotspot credentials, voice mode transitions, motion bounds, calibration, LCD and microphone tests")
+    print("PASS: hotspot credentials, gait, voice mode transitions, motion bounds, calibration, LCD and microphone tests")
 
 
 if __name__ == "__main__":

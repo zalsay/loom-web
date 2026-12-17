@@ -100,8 +100,7 @@ static const struct ble_gatt_error ok = {0}, done = {BLE_HS_EDONE};
 static struct ble_npl_callout *timer;
 static int64_t now;
 static bool trust = true, deny_begin, reject_handoff, reserved;
-static unsigned move_attempts, movements, drives, drive_stops, begins, cancels, submitted, wiped, no_rsp;
-static direct_drive_t active_drive = DIRECT_DRIVE_STOP;
+static unsigned drive_attempts, movements, begins, cancels, submitted, wiped, no_rsp;
 static uint8_t *allocation, *handed;
 
 /* Fake hardware only. The HID dispatch calls production motion admission. */
@@ -109,7 +108,14 @@ static direct_mode_t mode = DIRECT_AI;
 static bool armed = true, busy, fault, locked, boot_down;
 static const int motion_task = 1;
 static const direct_calibration_t test_calibration = { .center_us = 1500, .left_us = 1600, .right_us = 1400 };
+static const direct_leg_calibration_t test_legs = {{
+    { .center_us = 1500, .zero_us = 500, .full_us = 2500 },
+    { .center_us = 1500, .zero_us = 500, .full_us = 2500 },
+    { .center_us = 1500, .zero_us = 500, .full_us = 2500 },
+    { .center_us = 1500, .zero_us = 500, .full_us = 2500 },
+}};
 static direct_calibration_t calibration;
+static direct_leg_calibration_t leg_calibration;
 static uint16_t target_pulse;
 static uint8_t motion_plan[DIRECT_REMOTE_PLAN_MAX], motion_plan_count, motion_plan_index;
 static void state_lock(void) { assert(!locked); locked = true; }
@@ -122,31 +128,33 @@ static void xTaskNotifyGive(int task)
 }
 #define GPIO_NUM_0 0
 static uint64_t now_ms(void) { return (uint64_t)now / 1000; }
+#define direct_app_remote_drive production_direct_app_remote_drive
+#define direct_app_remote_chromecast_stop production_direct_app_remote_chromecast_stop
 #include "admission.inc"
-static bool apply_drive(direct_drive_t command, uint64_t cutoff_ms)
+#undef direct_app_remote_drive
+#undef direct_app_remote_chromecast_stop
+direct_drive_result_t direct_app_remote_drive(direct_drive_t command)
 {
-    assert(locked);
-    if (command == DIRECT_DRIVE_STOP) {
-        assert(active_drive != DIRECT_DRIVE_STOP && !cutoff_ms);
-        ++drive_stops;
-    } else {
-        assert(active_drive == DIRECT_DRIVE_STOP && cutoff_ms == now_ms() + 200);
-        ++drives;
-    }
-    active_drive = command;
-    return true;
+    if (command != DIRECT_DRIVE_STOP) ++drive_attempts;
+    return production_direct_app_remote_drive(command);
+}
+void direct_app_remote_chromecast_stop(void)
+{
+    production_direct_app_remote_chromecast_stop();
+}
+static void acknowledge_drive(void)
+{
+    assert(busy && drive.active != DIRECT_DRIVE_STOP);
+    drive.active = DIRECT_DRIVE_STOP;
+    drive.stop_requested = false;
+    drive.restart_after_ms = now_ms();
+    busy = false;
 }
 static void watchdog(void)
 {
     state_lock();
     drive_watchdog_locked(now_ms(), boot_down);
     state_unlock();
-}
-
-static void check_motion(uint8_t direction, uint16_t pulse)
-{
-    assert(busy && !locked && motion_plan_count == 1 && motion_plan_index == 0);
-    assert(motion_plan[0] == direction && target_pulse == pulse);
 }
 
 static bool trusted(uint16_t conn) { return trust && conn == PEER; }
@@ -268,11 +276,6 @@ void fake_free(void *ptr)
     ++wiped;
 }
 void fake_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
-bool observe_remote_move(uint8_t direction)
-{
-    ++move_attempts;
-    return direct_app_remote_move(direction);
-}
 static bool reply_active;
 static unsigned interrupts, replays;
 bool direct_tts_interrupt_reply_pcm(void)
@@ -447,7 +450,7 @@ int main(void)
     assert(fresh.mtu(PEER, &ok, 185, fresh.arg) == 0);
     report_pnp(2, 0x1b, 1);
     hids();
-    assert(!movements && !drives && !drive_stops);
+    assert(!movements && !drive_attempts && drive.active == DIRECT_DRIVE_STOP && !drive.enabled);
     RX(OTHER, KEY, false, 0x44,0);
     RX(PEER, KEY, true, 0x44,0);
     RX(PEER, 12, false, 0x44,0);
@@ -455,129 +458,114 @@ int main(void)
     trust = false;
     RX(PEER, KEY, false, 0x44,0);
     trust = true;
-    assert(!movements);
+    assert(!movements && !drive_attempts);
     RX(PEER, KEY, false, 0x44,0); /* Held snapshot before a valid neutral report. */
     RX(OTHER, KEY, false, 0,0);
     RX(PEER, KEY, true, 0,0);
     RX(PEER, 12, false, 0,0);
     RX(PEER, KEY, false, 0x44,0);
-    assert(!movements && !direct_cc_input_feedback(now / 1000));
+    assert(!movements && !drive_attempts && !direct_cc_input_feedback(now / 1000));
     RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x44,0);
-    RX(PEER, KEY, false, 0x45,0);
-    assert(movements == 1 && move_attempts == 1);
+    RX(PEER, KEY, false, 0x44,0); /* Drive is disabled: report the key but never move. */
+    assert(drive_attempts == 1 && !movements && !busy && drive.active == DIRECT_DRIVE_STOP);
     assert(!strcmp(direct_cc_input_feedback(now / 1000), "LEFT"));
-    check_motion(1, test_calibration.left_us);
-    RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x45,0); /* New edge while the left trajectory is busy. */
-    assert(movements == 1 && move_attempts == 2);
-    assert(!strcmp(direct_cc_input_feedback(now / 1000), "RIGHT"));
-    now += INT64_C(1099000);
-    assert(direct_cc_input_feedback(now / 1000));
-    now += INT64_C(1000);
-    assert(!direct_cc_input_feedback(now / 1000));
-    check_motion(1, test_calibration.left_us);
-    busy = false; /* Fake worker completion: no queued right trajectory. */
-    RX(PEER, KEY, false, 0x45,0);
-    assert(!busy && movements == 1 && move_attempts == 2);
-    assert(!direct_cc_input_feedback(now / 1000));
-    RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x45,0);
-    assert(movements == 2 && move_attempts == 3);
-    check_motion(2, test_calibration.right_us);
-    busy = false;
-    RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x42,0);
-    assert(!strcmp(direct_cc_input_feedback(now / 1000), "UP"));
-    RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x43,0);
-    assert(!strcmp(direct_cc_input_feedback(now / 1000), "DOWN"));
-    assert(move_attempts == 3 && !drives && drive.active == DIRECT_DRIVE_STOP);
     assert(direct_app_remote_drive(DIRECT_DRIVE_FORWARD) == DIRECT_DRIVE_DISABLED);
-    drive.apply = apply_drive;
-    assert(direct_app_remote_drive(DIRECT_DRIVE_BACKWARD) == DIRECT_DRIVE_DISABLED);
-    drive.enabled = true; /* Test fixture only; a held DOWN cannot start on enabling. */
-    RX(PEER, KEY, false, 0x43,0);
-    assert(!drives && !drive_stops);
+
+    leg_calibration = test_legs;
+    drive.enabled = true; /* Test fixture: calibrated four-leg servos. */
+    drive_attempts = 0;
     RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x42,0);
-    assert(drives == 1 && active_drive == DIRECT_DRIVE_FORWARD && !busy);
-    assert(!direct_app_remote_move(1) && !busy);
-    now += INT64_C(100000);
-    RX(PEER, KEY, false, 0x42,0);
-    assert(drives == 1 && !drive_stops && drive.cutoff_ms == now_ms() + 100);
-    RX(OTHER, KEY, false, 0,0);
-    assert(!drive_stops);
-    RX(PEER, KEY, false, 0,0);
-    assert(drive_stops == 1 && active_drive == DIRECT_DRIVE_STOP);
-    now += INT64_C(249000);
-    RX(PEER, KEY, false, 0x43,0);
-    now += INT64_C(1000);
-    RX(PEER, KEY, false, 0x43,0);
-    assert(drives == 1); /* No deferred reversal. */
+    RX(PEER, KEY, false, 0x44,0); /* Left arrow is turn-left gait, not neck. */
+    assert(drive_attempts == 1 && busy && drive.active == DIRECT_DRIVE_LEFT);
+    assert(drive.plan.kind == DIRECT_GAIT_TURN && drive.plan.direction == 1);
+    assert(drive.plan.steps == 1);
+    assert(drive.cutoff_ms == now_ms() + direct_gait_total_ms(&drive.plan));
+    assert(!direct_app_remote_move(1)); /* Motion slot is occupied. */
+    RX(PEER, KEY, false, 0,0); /* Release requests the stop/home path. */
+    assert(drive.stop_requested && drive.active == DIRECT_DRIVE_LEFT);
+    acknowledge_drive();
+    assert(!busy && drive.active == DIRECT_DRIVE_STOP);
+
+    /* The completion gate still requires a fresh press. */
+    drive.restart_after_ms = now_ms() + 250;
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x43,0);
-    assert(drives == 2 && active_drive == DIRECT_DRIVE_BACKWARD);
-    RX(PEER, KEY, false, 0x42,0); /* Rollover stops; not a new press. */
-    assert(drives == 2 && drive_stops == 2 && active_drive == DIRECT_DRIVE_STOP);
-    now += INT64_C(300000);
-    RX(PEER, KEY, false, 0x42,0);
-    assert(drives == 2);
+    assert(drive_attempts == 2 && !busy && drive.active == DIRECT_DRIVE_STOP);
+    now += INT64_C(250000);
+    RX(PEER, KEY, false, 0,0);
+    RX(PEER, KEY, false, 0x43,0);
+    assert(drive_attempts == 3 && busy && drive.active == DIRECT_DRIVE_BACKWARD);
+    assert(drive.plan.kind == DIRECT_GAIT_WALK && drive.plan.direction == -1);
+    acknowledge_drive();
+
+    /* Up = forward, right = turn right; both use the same official plan. */
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x42,0);
-    now += INT64_C(199000);
+    assert(drive_attempts == 4 && busy && drive.active == DIRECT_DRIVE_FORWARD);
+    assert(drive.plan.kind == DIRECT_GAIT_WALK && drive.plan.direction == 1);
+    acknowledge_drive();
+    RX(PEER, KEY, false, 0,0);
+    RX(PEER, KEY, false, 0x45,0);
+    assert(drive_attempts == 5 && busy && drive.active == DIRECT_DRIVE_RIGHT);
+    assert(drive.plan.kind == DIRECT_GAIT_TURN && drive.plan.direction == -1);
+    acknowledge_drive();
+
+    /* The absolute cutoff is enforced by the LED/watchdog task, not just by
+     * the display task: the first clock tick at the deadline requests stop. */
+    RX(PEER, KEY, false, 0,0);
+    RX(PEER, KEY, false, 0x42,0);
+    assert(drive_attempts == 6 && busy && drive.active == DIRECT_DRIVE_FORWARD);
+    const uint64_t deadline_ms = drive.cutoff_ms;
+    now = (int64_t)deadline_ms * 1000 - 1;
     watchdog();
-    assert(drives == 3 && drive_stops == 2 && active_drive == DIRECT_DRIVE_FORWARD);
-    now += INT64_C(1000);
+    assert(!drive.stop_requested);
+    now = (int64_t)deadline_ms * 1000;
     watchdog();
-    assert(drive_stops == 3 && active_drive == DIRECT_DRIVE_STOP);
-    now += INT64_C(300000);
-    RX(PEER, KEY, false, 0x42,0);
-    assert(drives == 3);
+    assert(drive.stop_requested && drive.active == DIRECT_DRIVE_FORWARD);
+    acknowledge_drive();
+
+    /* A truncated release and a denied press both consume a new edge. */
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x43,0);
-    RX(PEER, KEY, false, 0); /* Truncated release: stop, require fresh neutral. */
-    assert(drives == 4 && drive_stops == 4 && active_drive == DIRECT_DRIVE_STOP);
-    now += INT64_C(300000);
-    RX(PEER, KEY, false, 0x43,0);
-    assert(drives == 4);
-    RX(PEER, KEY, false, 0,0);
-    RX(PEER, KEY, false, 0x43,0);
-    trust = false;
-    RX(PEER, KEY, false, 0x43,0);
-    trust = true;
-    assert(drives == 5 && drive_stops == 5 && active_drive == DIRECT_DRIVE_STOP);
-    now += INT64_C(300000);
-    RX(PEER, KEY, false, 0x43,0);
-    assert(drives == 5);
+    assert(drive_attempts == 7 && busy);
+    RX(PEER, KEY, false, 0); /* Truncated report: stop path. */
+    assert(drive.stop_requested);
+    acknowledge_drive();
     RX(PEER, KEY, false, 0,0);
     armed = false;
     RX(PEER, KEY, false, 0x42,0);
+    assert(drive_attempts == 8 && !busy && drive.active == DIRECT_DRIVE_STOP);
     armed = true;
-    RX(PEER, KEY, false, 0x42,0);
+    RX(PEER, KEY, false, 0x42,0); /* Unlocking mid-hold cannot admit the denied press. */
+    assert(drive_attempts == 8 && !busy);
     RX(PEER, KEY, false, 0,0);
     fault = true;
     RX(PEER, KEY, false, 0x42,0);
     fault = false;
+    assert(drive_attempts == 9 && !busy);
     RX(PEER, KEY, false, 0,0);
     busy = true;
     RX(PEER, KEY, false, 0x42,0);
     busy = false;
+    assert(drive_attempts == 10 && drive.active == DIRECT_DRIVE_STOP);
     RX(PEER, KEY, false, 0,0);
     mode = DIRECT_AP;
     RX(PEER, KEY, false, 0x42,0);
     mode = DIRECT_AI;
+    assert(drive_attempts == 11 && !busy);
     RX(PEER, KEY, false, 0,0);
     boot_down = true;
     RX(PEER, KEY, false, 0x42,0);
     boot_down = false;
+    assert(drive_attempts == 12 && !busy);
     RX(PEER, KEY, false, 0,0);
-    assert(drives == 5 && drive_stops == 5 && active_drive == DIRECT_DRIVE_STOP);
     RX(PEER, KEY, false, 0x42,0);
+    assert(drive_attempts == 13 && busy && drive.active == DIRECT_DRIVE_FORWARD);
     boot_down = true;
     watchdog();
     boot_down = false;
-    assert(drives == 6 && drive_stops == 6 && active_drive == DIRECT_DRIVE_STOP);
+    assert(drive.stop_requested);
+    acknowledge_drive();
     RX(PEER, KEY, false, 0,0);
     now += INT64_C(1100000);
     assert(!direct_cc_input_feedback(now / 1000));
@@ -673,16 +661,16 @@ int main(void)
     START();
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x44,0);
-    assert(!reserved && movements == 3);
-    check_motion(1, test_calibration.left_us);
-    busy = false;
+    assert(!reserved && busy && drive.active == DIRECT_DRIVE_LEFT);
+    assert(drive.plan.kind == DIRECT_GAIT_TURN && drive.plan.direction == 1);
+    acknowledge_drive();
 
     start_mtu();
     report_pnp(2, 0x10, 1); /* Same VID/PID, but Google HID 0x0110 cannot unlock clone HID. */
     atvv_setup(false);
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x44,0);
-    assert(movements == 3);
+    assert(!busy && drive.active == DIRECT_DRIVE_STOP);
     RX(PEER, CTL, true, 0x0b,1,0,2,3,0,160);
     START();
     assert(reserved); /* PnP HID denial is independent of ATVV eligibility. */
@@ -702,23 +690,23 @@ int main(void)
     hids();
     atvv_setup(false);
     RX(PEER, CTL, true, 0x0b,1,0,2,3,0,247);
-    const unsigned prior_attempts = move_attempts, prior_moves = movements;
+    const unsigned prior_attempts = drive_attempts, prior_moves = movements;
     const unsigned prior_begins = begins, prior_wipes = wiped, prior_submits = submitted;
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x41,0); /* OK must not start voice or motion. */
     RX(PEER, KEY, false, 0,0);
-    assert(move_attempts == prior_attempts && begins == prior_begins);
+    assert(drive_attempts == prior_attempts && begins == prior_begins);
     armed = false;
     RX(PEER, KEY, false, 0x44,0);
-    assert(move_attempts == prior_attempts + 1 && movements == prior_moves && !busy);
+    assert(drive_attempts == prior_attempts + 1 && movements == prior_moves && !busy);
     armed = true;
     RX(PEER, KEY, false, 0x44,0); /* Unlocking mid-hold cannot admit the denied press. */
-    assert(move_attempts == prior_attempts + 1 && movements == prior_moves && !busy);
+    assert(drive_attempts == prior_attempts + 1 && movements == prior_moves && !busy);
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x45,0);
-    assert(move_attempts == prior_attempts + 2 && movements == prior_moves + 1);
-    check_motion(2, test_calibration.right_us);
-    busy = false;
+    assert(drive_attempts == prior_attempts + 2 && movements == prior_moves + 1);
+    assert(drive.active == DIRECT_DRIVE_RIGHT && drive.plan.kind == DIRECT_GAIT_TURN);
+    acknowledge_drive();
 
     START();
     audio_bytes(1600);
@@ -738,19 +726,19 @@ int main(void)
     audio_bytes(1600);
     assert(reserved && allocation);
     const unsigned before_reconnect = submitted, before_disconnect_wipes = wiped;
-    const unsigned before_reconnect_begins = begins, before_reconnect_moves = move_attempts;
+    const unsigned before_reconnect_begins = begins, before_reconnect_moves = drive_attempts;
     direct_cc_input_reset();
     assert(!reserved && !allocation && !timer->ms && wiped == before_disconnect_wipes + 1);
     STOP();
     RX(PEER, KEY, false, 0x44,0);
-    assert(submitted == before_reconnect && move_attempts == before_reconnect_moves);
+    assert(submitted == before_reconnect && drive_attempts == before_reconnect_moves);
 
     start_mtu();
     report_pnp(2, 0x1b, 1);
     hids();
     atvv_setup(false);
     RX(PEER, KEY, false, 0x44,0); /* A held report on the same handle is not a fresh press. */
-    assert(move_attempts == before_reconnect_moves);
+    assert(drive_attempts == before_reconnect_moves);
     START(); /* Capabilities from the first link cannot arm the second link. */
     audio_bytes(1600);
     STOP();
@@ -762,7 +750,7 @@ int main(void)
     RX(PEER, KEY, false, 0,0);
     fault = true; /* A fresh edge reaches admission, but a fault still blocks output. */
     RX(PEER, KEY, false, 0x44,0);
-    assert(move_attempts == before_reconnect_moves + 1 && !busy);
+    assert(drive_attempts == before_reconnect_moves + 1 && !busy);
     fault = false;
     START();
     audio_bytes(1600);
@@ -792,12 +780,11 @@ int main(void)
     assert(movements == before_unsafe && !busy);
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x44,0);
-    assert(movements == before_unsafe + 1);
-    check_motion(1, test_calibration.left_us);
-    busy = false;
+    assert(movements == before_unsafe + 1 && busy && drive.active == DIRECT_DRIVE_LEFT);
+    acknowledge_drive();
 
     /* All new trusted edges take the stop path before behavior dispatch. */
-    unsigned motion_before_stop = move_attempts, capture_before_stop = begins;
+    unsigned motion_before_stop = drive_attempts, capture_before_stop = begins;
     reply_active = true;
     RX(PEER, KEY, false, 0,0);
     RX(OTHER, KEY, false, 0x24,2);
@@ -813,7 +800,7 @@ int main(void)
     RX(PEER, KEY, false, 0x42,0);
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x24,2);
-    assert(interrupts == 4 && replays == 0 && move_attempts == motion_before_stop);
+    assert(interrupts == 4 && replays == 0 && drive_attempts == motion_before_stop);
     RX(PEER, CTL, true, 8);
     assert(interrupts == 4);
     START();
@@ -830,7 +817,10 @@ int main(void)
     RX(PEER, KEY, false, 0,0);
     RX(PEER, KEY, false, 0x42,0);
     assert(!strcmp(direct_cc_input_feedback(now / 1000), "UP"));
-    assert(replays == 1 && move_attempts == motion_before_stop && begins == capture_before_stop);
+    assert(replays == 1 && drive_attempts == motion_before_stop + 1 &&
+           begins == capture_before_stop);
+    assert(busy && drive.active == DIRECT_DRIVE_FORWARD);
+    acknowledge_drive();
     deny_begin = true;
     START();
     assert(begins == capture_before_stop + 1);
@@ -863,7 +853,7 @@ def main():
         source = (MAIN / 'direct_main.c').read_text()
         boot_gpio = next(line for line in source.splitlines() if line.startswith('#define BOOT_GPIO '))
         admission = source[source.index('static bool submit_plan('):source.index('static uint32_t pulse_duty(')]
-        drive = source[source.index('static struct drive_control {'):source.index('static void set_restart(')]
+        drive = source[source.index('typedef enum { DRIVE_OWNER_NONE,'):source.index('static void set_restart(')]
         (work / 'admission.inc').write_text(boot_gpio + '\n' + drive + admission)
         host, obj, exe = work / 'test.c', work / 'input.o', work / 'test'
         host.write_text(HARNESS)
@@ -873,7 +863,7 @@ def main():
         subprocess.run([*cc, '-Dfree=fake_free', '-Ddirect_app_remote_move=observe_remote_move',
                         '-c', str(MAIN / 'direct_chromecast_input.c'), '-o', str(obj)], check=True)
         subprocess.run([*cc, str(host), str(obj), str(MAIN / 'direct_chromecast_atvv.c'),
-                        str(MAIN / 'direct_motion.c'), str(MAIN / 'direct_mode.c'),
+                        str(MAIN / 'direct_gait.c'), str(MAIN / 'direct_motion.c'), str(MAIN / 'direct_mode.c'), '-lm',
                         '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 

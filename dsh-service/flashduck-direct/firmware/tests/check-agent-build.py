@@ -74,7 +74,12 @@ def main():
     check(required <= symbols, f'missing referenced executable symbols: {sorted(required - symbols)}')
     required |= {'direct_ble_start', 'direct_ble_connect_chromecast', 'direct_ble_chromecast_search_view',
                  'ble_gap_connect', 'ble_gattc_disc_svc_by_uuid', '__wrap_ble_store_config_init',
-                 'direct_app_remote_action', 'direct_app_remote_move', 'direct_turn_offer_remote_voice',
+                 'direct_app_remote_action', 'direct_app_remote_move',
+                 'direct_app_remote_drive', 'direct_app_remote_control_lost',
+                 'direct_app_remote_chromecast_stop',
+                 'direct_gait_plan_init', 'direct_gait_joint_angle',
+                 'direct_gait_neck_pulse', 'direct_gait_limit_angle',
+                 'direct_turn_offer_remote_voice',
                  'direct_cc_input_start', 'direct_cc_input_receive', 'direct_cc_input_reset',
                  'direct_chromecast_atvv_feed', 'direct_turn_begin_remote_capture', 'direct_turn_end_remote_capture'}
     check(required <= symbols, f'missing BLE remote executable symbols: {sorted(required - symbols)}')

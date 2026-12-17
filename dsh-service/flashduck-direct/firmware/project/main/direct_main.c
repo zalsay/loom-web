@@ -37,6 +37,10 @@
 
 #define BOOT_GPIO GPIO_NUM_0
 #define NECK_GPIO GPIO_NUM_7
+#define LEFT_LEG_GPIO GPIO_NUM_5
+#define RIGHT_LEG_GPIO GPIO_NUM_43
+#define LEFT_FOOT_GPIO GPIO_NUM_6
+#define RIGHT_FOOT_GPIO GPIO_NUM_44
 #define KEY_PARTITION "duck_keys"
 #define CALIBRATION_NS "duck_direct"
 #define SETTINGS_NS "direct_v1"
@@ -54,6 +58,7 @@ static SemaphoreHandle_t guard;
 static TaskHandle_t motion_task;
 static direct_mode_t mode;
 static direct_calibration_t calibration;
+static direct_leg_calibration_t leg_calibration;
 static nvs_handle_t settings;
 static uint64_t restart_at;
 static uint16_t current_pulse, target_pulse;
@@ -116,33 +121,37 @@ static uint64_t now_ms(void)
 static void state_lock(void) { xSemaphoreTake(guard, portMAX_DELAY); }
 static void state_unlock(void) { xSemaphoreGive(guard); }
 
-/* No CAM drivetrain has been verified/calibrated. Leave the backend and
- * its independent physical enable unset. A future backend must be nonblocking,
- * enforce the absolute cutoff independently of the LCD task and fail OFF. */
+/* Leg/foot servos are on the pin positions fixed by the CAM board config.
+ * No PWM or drive output is enabled until per-robot leg calibration is
+ * loaded and the existing neck calibration has been armed by BOOT. The
+ * gait worker samples at 30 ms, applies the official 700 deg/s limiter and
+ * homes every accepted command through the same bounded ramp. The cutoff
+ * covers the planned gait and homing; if the worker is still active at that
+ * deadline, the independent watchdog requests a stop and the worker still
+ * homes before admitting another command. */
+typedef enum { DRIVE_OWNER_NONE, DRIVE_OWNER_REMOTE_ACTION, DRIVE_OWNER_CHROMECAST } drive_owner_t;
+
 static struct drive_control {
-    bool (*apply)(direct_drive_t command, uint64_t cutoff_ms);
     bool enabled;
     direct_drive_t active;
+    drive_owner_t owner;
     uint64_t cutoff_ms, restart_after_ms;
+    direct_gait_plan_t plan;
+    bool stop_requested;
 } drive;
 
-enum { DRIVE_PULSE_MS = 200, DRIVE_REST_MS = 250 };
+enum { DRIVE_REST_MS = 250 };
 
 static void drive_stop_locked(uint64_t now)
 {
+    (void)now;
     if (drive.active == DIRECT_DRIVE_STOP) return;
-    if (!drive.apply || !drive.apply(DIRECT_DRIVE_STOP, 0)) {
-        fault = true; /* Keep retrying STOP; never start another movement. */
-        armed = false;
-        return;
-    }
-    drive.active = DIRECT_DRIVE_STOP;
-    drive.restart_after_ms = now + DRIVE_REST_MS;
+    drive.stop_requested = true;
 }
 
 static void drive_watchdog_locked(uint64_t now, bool boot_down)
 {
-    if (boot_down || !drive.enabled || !armed || fault || busy || mode != DIRECT_AI || now >= drive.cutoff_ms)
+    if (boot_down || !drive.enabled || !armed || fault || mode != DIRECT_AI || now >= drive.cutoff_ms)
         drive_stop_locked(now);
 }
 
@@ -281,37 +290,106 @@ bool direct_app_remote_move(uint8_t direction)
     return submit_plan(plan, 1, true);
 }
 
-bool direct_app_remote_action(const direct_remote_motion_t *motion)
+static bool submit_gait(const direct_gait_plan_t *plan, direct_drive_t command, drive_owner_t owner)
 {
-    return motion && submit_plan(motion->plan, motion->count, true);
+    if (!plan || command == DIRECT_DRIVE_STOP) return false;
+    state_lock();
+    const uint64_t now = now_ms();
+    const bool accept = mode == DIRECT_AI && drive.enabled && armed && !busy && !fault &&
+                        drive.active == DIRECT_DRIVE_STOP && now >= drive.restart_after_ms &&
+                        gpio_get_level(BOOT_GPIO) != 0 &&
+                        direct_calibration_valid(&calibration) &&
+                        direct_leg_calibration_valid(&leg_calibration);
+    if (accept) {
+        drive.plan = *plan;
+        drive.active = command;
+        drive.owner = owner;
+        drive.stop_requested = false;
+        drive.cutoff_ms = now + direct_gait_total_ms(plan);
+        busy = true;
+    }
+    state_unlock();
+    if (accept) xTaskNotifyGive(motion_task);
+    return accept;
+}
+
+static direct_drive_t gait_drive_command(const direct_gait_plan_t *plan)
+{
+    if (plan->kind == DIRECT_GAIT_TURN)
+        return plan->direction < 0 ? DIRECT_DRIVE_RIGHT : DIRECT_DRIVE_LEFT;
+    return plan->direction < 0 ? DIRECT_DRIVE_BACKWARD : DIRECT_DRIVE_FORWARD;
+}
+
+bool direct_app_remote_action(const direct_remote_control_t *control)
+{
+    if (!control) return false;
+    if (control->kind == DIRECT_REMOTE_CONTROL_STOP) {
+        (void)direct_app_remote_stop();
+        return true;
+    }
+    if (control->kind == DIRECT_REMOTE_CONTROL_GAIT) {
+        direct_gait_plan_t plan;
+        if (!direct_gait_plan_init(&plan, control->gait.kind, control->gait.direction,
+                                   control->gait.steps)) return false;
+        return submit_gait(&plan, gait_drive_command(&plan), DRIVE_OWNER_REMOTE_ACTION);
+    }
+    if (control->kind != DIRECT_REMOTE_CONTROL_NECK) return false;
+    return submit_plan(control->plan, control->count, true);
+}
+
+static bool stop_if_owner(drive_owner_t owner)
+{
+    state_lock();
+    const bool active = drive.active != DIRECT_DRIVE_STOP && drive.owner == owner;
+    if (active) drive_stop_locked(now_ms());
+    state_unlock();
+    if (active) xTaskNotifyGive(motion_task);
+    return active;
+}
+
+bool direct_app_remote_stop(void)
+{
+    state_lock();
+    const bool active = drive.active != DIRECT_DRIVE_STOP;
+    if (active) drive_stop_locked(now_ms());
+    state_unlock();
+    if (active) xTaskNotifyGive(motion_task);
+    return active;
+}
+
+void direct_app_remote_control_lost(void)
+{
+    (void)stop_if_owner(DRIVE_OWNER_REMOTE_ACTION);
+}
+
+void direct_app_remote_chromecast_stop(void)
+{
+    (void)stop_if_owner(DRIVE_OWNER_CHROMECAST);
 }
 
 direct_drive_result_t direct_app_remote_drive(direct_drive_t command)
 {
-    state_lock();
-    const uint64_t now = now_ms();
-    direct_drive_result_t result = DIRECT_DRIVE_REJECTED;
-    if (command != DIRECT_DRIVE_FORWARD && command != DIRECT_DRIVE_BACKWARD) {
-        drive_stop_locked(now);
-    } else if (!drive.apply || !drive.enabled) {
-        drive_stop_locked(now);
-        result = DIRECT_DRIVE_DISABLED;
-    } else if (drive.active != DIRECT_DRIVE_STOP) {
-        /* Never extend a pulse or reverse without a stop and a fresh press. */
-        drive_stop_locked(now);
-    } else if (now >= drive.restart_after_ms && mode == DIRECT_AI && armed && !busy && !fault &&
-               gpio_get_level(BOOT_GPIO) != 0) {
-        drive.cutoff_ms = now + DRIVE_PULSE_MS;
-        drive.active = command;
-        if (drive.apply(command, drive.cutoff_ms)) result = DIRECT_DRIVE_ACCEPTED;
-        else {
-            fault = true;
-            armed = false;
-            drive_stop_locked(now);
-        }
+    if (command == DIRECT_DRIVE_STOP) {
+        (void)direct_app_remote_stop();
+        return DIRECT_DRIVE_REJECTED;
     }
+    direct_remote_gait_t gait = {0};
+    switch (command) {
+        case DIRECT_DRIVE_FORWARD: gait.kind = DIRECT_GAIT_WALK; gait.direction = 1; break;
+        case DIRECT_DRIVE_BACKWARD: gait.kind = DIRECT_GAIT_WALK; gait.direction = -1; break;
+        case DIRECT_DRIVE_LEFT: gait.kind = DIRECT_GAIT_TURN; gait.direction = 1; break;
+        case DIRECT_DRIVE_RIGHT: gait.kind = DIRECT_GAIT_TURN; gait.direction = -1; break;
+        default: return DIRECT_DRIVE_REJECTED;
+    }
+    gait.steps = 1;
+    direct_gait_plan_t plan;
+    if (!direct_gait_plan_init(&plan, gait.kind, gait.direction, gait.steps))
+        return DIRECT_DRIVE_REJECTED;
+    state_lock();
+    const bool enabled = drive.enabled && direct_leg_calibration_valid(&leg_calibration);
     state_unlock();
-    return result;
+    if (!enabled) return DIRECT_DRIVE_DISABLED;
+    return submit_gait(&plan, command, DRIVE_OWNER_CHROMECAST) ? DIRECT_DRIVE_ACCEPTED : DIRECT_DRIVE_REJECTED;
 }
 
 static uint32_t pulse_duty(uint16_t pulse)
@@ -319,51 +397,299 @@ static uint32_t pulse_duty(uint16_t pulse)
     return ((uint32_t)pulse * (UINT32_C(1) << PWM_RESOLUTION) + PWM_PERIOD_US / 2) / PWM_PERIOD_US;
 }
 
-static esp_err_t start_pwm(uint16_t initial_pulse)
+enum {
+    PWM_CHANNEL_COUNT = 5,
+    PWM_NECK = 0,
+    PWM_LEFT_LEG,
+    PWM_RIGHT_LEG,
+    PWM_LEFT_FOOT,
+    PWM_RIGHT_FOOT,
+};
+
+/* Gait joint order is the official left leg, right leg, left foot, right foot.
+ * Neck keeps LEDC timer 0 / channel 0 for compatibility with the existing neck
+ * path; leg channels use the same 50 Hz timer. */
+static const gpio_num_t pwm_gpio[PWM_CHANNEL_COUNT] = {
+    NECK_GPIO, LEFT_LEG_GPIO, RIGHT_LEG_GPIO, LEFT_FOOT_GPIO, RIGHT_FOOT_GPIO,
+};
+static const ledc_channel_t pwm_channel[PWM_CHANNEL_COUNT] = {
+    LEDC_CHANNEL_0, LEDC_CHANNEL_1, LEDC_CHANNEL_2, LEDC_CHANNEL_3, LEDC_CHANNEL_4,
+};
+static bool pwm_timer_ready;
+static uint8_t pwm_attached;
+static int pwm_angle[PWM_CHANNEL_COUNT];
+static uint64_t pwm_last_ms[PWM_CHANNEL_COUNT];
+
+static esp_err_t pwm_start_channels(uint8_t mask, const uint16_t pulses[PWM_CHANNEL_COUNT])
 {
-    const ledc_timer_config_t timer = {
-        .speed_mode = LEDC_LOW_SPEED_MODE,
-        .duty_resolution = PWM_RESOLUTION,
-        .timer_num = LEDC_TIMER_0,
-        .freq_hz = 50,
-        .clk_cfg = LEDC_AUTO_CLK,
-    };
-    const ledc_channel_config_t channel = {
-        .gpio_num = NECK_GPIO,
-        .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel = LEDC_CHANNEL_0,
-        .intr_type = LEDC_INTR_DISABLE,
-        .timer_sel = LEDC_TIMER_0,
-        .duty = pulse_duty(initial_pulse),
-        .hpoint = 0,
-    };
-    esp_err_t err = ledc_timer_config(&timer);
-    if (err == ESP_OK) err = ledc_channel_config(&channel);
+    if (!pwm_timer_ready) {
+        const ledc_timer_config_t timer = {
+            .speed_mode = LEDC_LOW_SPEED_MODE,
+            .duty_resolution = PWM_RESOLUTION,
+            .timer_num = LEDC_TIMER_0,
+            .freq_hz = 50,
+            .clk_cfg = LEDC_AUTO_CLK,
+        };
+        const esp_err_t err = ledc_timer_config(&timer);
+        if (err != ESP_OK) return err;
+        pwm_timer_ready = true;
+    }
+    for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) {
+        if (!(mask & (1u << i)) || (pwm_attached & (1u << i))) continue;
+        const ledc_channel_config_t channel = {
+            .gpio_num = pwm_gpio[i],
+            .speed_mode = LEDC_LOW_SPEED_MODE,
+            .channel = pwm_channel[i],
+            .intr_type = LEDC_INTR_DISABLE,
+            .timer_sel = LEDC_TIMER_0,
+            .duty = pulse_duty(pulses[i]),
+            .hpoint = 0,
+        };
+        const esp_err_t err = ledc_channel_config(&channel);
+        if (err != ESP_OK) return err;
+        pwm_attached |= (uint8_t)(1u << i);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t pwm_write_pulse(unsigned index, uint16_t pulse)
+{
+    return ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, pwm_channel[index],
+                                    pulse_duty(pulse), 0);
+}
+
+static void pwm_fail_stop(void)
+{
+    for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i)
+        if (pwm_attached & (1u << i))
+            (void)ledc_stop(LEDC_LOW_SPEED_MODE, pwm_channel[i], 0);
+    pwm_attached = 0;
+}
+
+static uint16_t neck_pulse_for_angle(int angle)
+{
+    return direct_gait_neck_pulse(calibration.center_us, calibration.left_us,
+                                  calibration.right_us, angle);
+}
+
+static esp_err_t write_gait_angle(unsigned index, int target, uint64_t now)
+{
+    const uint32_t elapsed = now > pwm_last_ms[index] ?
+                             (uint32_t)(now - pwm_last_ms[index]) : 0;
+    const int limited = direct_gait_limit_angle(pwm_angle[index], target, elapsed,
+                                                DIRECT_GAIT_LIMIT_DEG_S);
+    const uint16_t pulse = index == PWM_NECK ? neck_pulse_for_angle(limited) :
+                           direct_gait_joint_pulse(&leg_calibration.joint[index - 1], limited);
+    const esp_err_t err = pwm_write_pulse(index, pulse);
+    if (err == ESP_OK) {
+        pwm_angle[index] = limited;
+        pwm_last_ms[index] = now;
+    }
     return err;
+}
+
+/* The watchdog and this check share the guard. The worker never relies on the
+ * display task; cutoff is also enforced here before each sample wait. */
+static bool gait_abort_requested(void)
+{
+    state_lock();
+    const bool abort = drive.active == DIRECT_DRIVE_STOP || drive.stop_requested ||
+                       mode != DIRECT_AI || !armed || fault || now_ms() >= drive.cutoff_ms;
+    state_unlock();
+    return abort;
+}
+
+static bool gait_wait_until(uint64_t deadline)
+{
+    for (;;) {
+        if (gait_abort_requested()) return false;
+        const uint64_t now = now_ms();
+        if (now >= deadline) return true;
+        uint64_t wait = deadline - now;
+        if (wait > 10u) wait = 10u;
+        if (!wait) wait = 1u;
+        vTaskDelay(pdMS_TO_TICKS((uint32_t)wait));
+    }
+}
+
+typedef enum { GAIT_RUN_DONE, GAIT_RUN_ABORTED, GAIT_RUN_FAILED } gait_run_result_t;
+
+static gait_run_result_t gait_run_plan(const direct_gait_plan_t *plan, uint64_t start_ms)
+{
+    const unsigned samples = direct_gait_cycle_samples(plan);
+    if (!samples) return GAIT_RUN_FAILED;
+    unsigned sample = 0;
+    for (unsigned cycle = 0; cycle < plan->steps; ++cycle) {
+        const uint64_t cycle_start = start_ms +
+            (uint64_t)cycle * ((uint64_t)plan->period_ms + DIRECT_GAIT_CYCLE_PAUSE_MS);
+        for (unsigned i = 0; i < samples; ++i, ++sample) {
+            const uint64_t deadline = cycle_start + (uint64_t)(i + 1) * DIRECT_GAIT_SAMPLE_MS;
+            if (!gait_wait_until(deadline)) return GAIT_RUN_ABORTED;
+            const uint64_t now = now_ms();
+            for (unsigned joint = 0; joint < DIRECT_GAIT_JOINT_COUNT; ++joint) {
+                const int angle = direct_gait_joint_angle(plan, joint, sample);
+                const esp_err_t err = write_gait_angle(PWM_LEFT_LEG + joint, angle, now);
+                if (err != ESP_OK) return GAIT_RUN_FAILED;
+            }
+            const int neck = 135 + direct_gait_head_delta(plan, sample);
+            const esp_err_t err = write_gait_angle(PWM_NECK, neck, now);
+            if (err != ESP_OK) return GAIT_RUN_FAILED;
+        }
+        if (!gait_wait_until(cycle_start + plan->period_ms + DIRECT_GAIT_CYCLE_PAUSE_MS))
+            return GAIT_RUN_ABORTED;
+    }
+    /* Execute's final zero-length cycle and post delay. */
+    return gait_wait_until(start_ms +
+                           (uint64_t)plan->steps *
+                           ((uint64_t)plan->period_ms + DIRECT_GAIT_CYCLE_PAUSE_MS) +
+                           DIRECT_GAIT_POST_DELAY_MS) ? GAIT_RUN_DONE : GAIT_RUN_ABORTED;
+}
+
+/* Cosine easing from the last commanded pose to the official rest pose. The
+ * home ramp is intentionally not interruptible: it is the stop path itself
+ * and remains bounded by the limiter and constants. */
+static esp_err_t gait_home(void)
+{
+    int start_angle[PWM_CHANNEL_COUNT];
+    for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) start_angle[i] = pwm_angle[i];
+    const uint64_t start = now_ms();
+    const uint64_t finish = start + DIRECT_GAIT_HOME_MS;
+    for (;;) {
+        const uint64_t now = now_ms();
+        uint64_t elapsed = now > start ? now - start : 0;
+        const bool complete = elapsed >= DIRECT_GAIT_HOME_MS;
+        if (elapsed > DIRECT_GAIT_HOME_MS) elapsed = DIRECT_GAIT_HOME_MS;
+        for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) {
+            const int rest = i == PWM_NECK ? 135 : 90;
+            const int target = direct_gait_ease_angle(start_angle[i], rest, (unsigned)elapsed,
+                                                      DIRECT_GAIT_HOME_MS);
+            const esp_err_t err = write_gait_angle(i, target, now);
+            if (err != ESP_OK) return err;
+        }
+        if (complete) break;
+        uint64_t wait = finish > now ? finish - now : 1u;
+        if (wait > 10u) wait = 10u;
+        vTaskDelay(pdMS_TO_TICKS((uint32_t)wait));
+    }
+    /* MoveServos' final adjustment; the rate limiter keeps it bounded. */
+    for (unsigned attempt = 0; attempt < 10; ++attempt) {
+        bool at_rest = true;
+        for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) {
+            const int rest = i == PWM_NECK ? 135 : 90;
+            if (pwm_angle[i] != rest) { at_rest = false; break; }
+        }
+        if (at_rest) break;
+        const uint64_t now = now_ms();
+        for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) {
+            const int rest = i == PWM_NECK ? 135 : 90;
+            const esp_err_t err = write_gait_angle(i, rest, now);
+            if (err != ESP_OK) return err;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i)
+        if (pwm_angle[i] != (i == PWM_NECK ? 135 : 90)) return ESP_ERR_INVALID_STATE;
+    /* Official Home settles 200 ms after MoveServos returns. */
+    vTaskDelay(pdMS_TO_TICKS(DIRECT_GAIT_SETTLE_MS));
+    return ESP_OK;
+}
+
+static void finish_drive(bool ok, bool homed)
+{
+    if (!ok) {
+        pwm_fail_stop();
+        ESP_LOGE(TAG, "Gait PWM fault; motion locked until reboot");
+    }
+    state_lock();
+    if (!ok) {
+        fault = true;
+        armed = false;
+    }
+    drive.active = DIRECT_DRIVE_STOP;
+    drive.owner = DRIVE_OWNER_NONE;
+    drive.stop_requested = false;
+    drive.restart_after_ms = now_ms() + DRIVE_REST_MS;
+    if (homed && direct_calibration_valid(&calibration)) current_pulse = calibration.center_us;
+    busy = false;
+    state_unlock();
+}
+
+static void run_drive(void)
+{
+    direct_gait_plan_t plan;
+    uint16_t neck_pulse;
+    state_lock();
+    plan = drive.plan;
+    neck_pulse = current_pulse;
+    state_unlock();
+
+    const bool neck_ok = direct_calibration_valid(&calibration);
+    const bool legs_ok = direct_leg_calibration_valid(&leg_calibration);
+    if (!neck_ok || !legs_ok) { finish_drive(false, false); return; }
+    /* A link loss, mode change or cutoff can arrive between admission and
+     * this task being scheduled. Do not attach PWM after the request; an
+     * already-attached leg channel might still hold an old gait pose. */
+    if (gait_abort_requested()) {
+        if (pwm_attached) finish_drive(gait_home() == ESP_OK, false);
+        else finish_drive(true, false);
+        return;
+    }
+
+    const uint64_t start = now_ms();
+    uint16_t initial[PWM_CHANNEL_COUNT] = {0};
+    initial[PWM_NECK] = neck_pulse;
+    for (unsigned joint = 0; joint < DIRECT_GAIT_JOINT_COUNT; ++joint) {
+        pwm_angle[PWM_LEFT_LEG + joint] = 90;
+        initial[PWM_LEFT_LEG + joint] =
+            direct_gait_joint_pulse(&leg_calibration.joint[joint], 90);
+    }
+    pwm_angle[PWM_NECK] = direct_gait_neck_angle_from_pulse(
+        calibration.center_us, calibration.left_us, calibration.right_us, neck_pulse);
+    for (unsigned i = 0; i < PWM_CHANNEL_COUNT; ++i) pwm_last_ms[i] = start;
+    if (pwm_start_channels((uint8_t)((1u << PWM_CHANNEL_COUNT) - 1u), initial) != ESP_OK) {
+        finish_drive(false, false);
+        return;
+    }
+
+    const gait_run_result_t result = gait_run_plan(&plan, start);
+    if (result == GAIT_RUN_FAILED) { finish_drive(false, false); return; }
+    /* Both a completed gait and a stop path return to rest. If the gait was
+     * aborted, skip the post delay and home immediately. An attached gait
+     * channel can be at a nonzero angle even when this command never wrote
+     * a sample. */
+    const esp_err_t home = gait_home();
+    finish_drive(home == ESP_OK, false);
 }
 
 static void motion_worker(void *arg)
 {
     (void)arg;
-    bool attached = false;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         state_lock();
+        const bool gait = drive.active != DIRECT_DRIVE_STOP;
+        const bool neck = !gait && motion_plan_count != 0;
         const uint16_t from = current_pulse, to = target_pulse;
         state_unlock();
+        if (gait) {
+            run_drive();
+            continue;
+        }
+        if (!neck) continue;
         esp_err_t err = ESP_OK;
-        if (!attached) {
-            err = start_pwm(from);
-            attached = (err == ESP_OK);
+        if (!(pwm_attached & (1u << PWM_NECK))) {
+            uint16_t initial[PWM_CHANNEL_COUNT] = {0};
+            initial[PWM_NECK] = from;
+            err = pwm_start_channels(1u << PWM_NECK, initial);
         }
         for (unsigned step = 1; err == ESP_OK && from != to && step <= DIRECT_MOVE_STEPS; ++step) {
             /* One extra tick prevents a shortened first period at a tick boundary. */
             vTaskDelay(pdMS_TO_TICKS(DIRECT_STEP_MS) + 1);
             const uint16_t pulse = direct_interpolate(from, to, step);
-            err = ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, pulse_duty(pulse), 0);
+            err = pwm_write_pulse(PWM_NECK, pulse);
         }
         if (err != ESP_OK) {
-            (void)ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
+            pwm_fail_stop();
             ESP_LOGE(TAG, "PWM fault; motion locked until reboot: %s", esp_err_to_name(err));
         }
         bool continue_plan = false;
@@ -489,7 +815,8 @@ static void handle_button_release(uint64_t held_ms)
                direct_calibration_valid(&calibration)) {
         if (direct_mode_can_move(mode) || mode == DIRECT_AI) {
             armed = true;
-            ESP_LOGI(TAG, "Neck controls armed");
+            ESP_LOGI(TAG, drive.enabled ? "Motion controls armed (neck and gait)" :
+                     "Neck controls armed (leg calibration missing; gait disabled)");
         }
     }
     state_unlock();
@@ -530,6 +857,22 @@ static void button_and_watchdog(void *arg)
     }
 }
 
+static bool read_leg_joint(nvs_handle_t h, const char *prefix,
+                           direct_servo_calibration_t *out)
+{
+    char key[16];
+    direct_servo_calibration_t next = {0};
+    snprintf(key, sizeof(key), "%s_center_us", prefix);
+    if (nvs_get_u16(h, key, &next.center_us) != ESP_OK) return false;
+    snprintf(key, sizeof(key), "%s_zero_us", prefix);
+    if (nvs_get_u16(h, key, &next.zero_us) != ESP_OK) return false;
+    snprintf(key, sizeof(key), "%s_full_us", prefix);
+    if (nvs_get_u16(h, key, &next.full_us) != ESP_OK) return false;
+    if (!direct_servo_calibration_valid(&next)) return false;
+    *out = next;
+    return true;
+}
+
 static void load_calibration(void)
 {
     if (nvs_flash_init_partition(KEY_PARTITION) != ESP_OK) return;
@@ -541,6 +884,18 @@ static void load_calibration(void)
         nvs_get_u16(h, "right_us", &c.right_us) == ESP_OK && direct_calibration_valid(&c)) {
         calibration = c;
         current_pulse = c.center_us;
+    }
+    static const char *const leg_keys[DIRECT_GAIT_JOINT_COUNT] = {
+        "ll", "rl", "lf", "rf",
+    };
+    direct_leg_calibration_t legs = {0};
+    bool legs_ok = true;
+    for (unsigned i = 0; i < DIRECT_GAIT_JOINT_COUNT; ++i)
+        legs_ok = read_leg_joint(h, leg_keys[i], &legs.joint[i]) && legs_ok;
+    if (legs_ok && direct_leg_calibration_valid(&legs) &&
+        direct_calibration_valid(&calibration)) {
+        leg_calibration = legs;
+        drive.enabled = true;
     }
     nvs_close(h);
 }
@@ -576,6 +931,8 @@ void app_main(void)
     if (voice_test_boot) ESP_LOGI(TAG, "Voice LCD test: quiet 20s, then observe 8s after wake acknowledgement");
     load_calibration();
     if (!direct_calibration_valid(&calibration)) ESP_LOGW(TAG, "Missing or invalid neck calibration; motion disabled");
+    if (!drive.enabled) ESP_LOGW(TAG, "Missing or invalid leg calibration; gait disabled");
+    else ESP_LOGI(TAG, "Leg calibration loaded; gait enabled after BOOT arming");
     const gpio_config_t input = {
         .pin_bit_mask = UINT64_C(1) << BOOT_GPIO,
         .mode = GPIO_MODE_INPUT,
@@ -585,7 +942,7 @@ void app_main(void)
     };
     guard = xSemaphoreCreateMutex();
     if (!guard || gpio_config(&input) != ESP_OK ||
-        xTaskCreate(motion_worker, "neck_pwm", 3072, NULL, 5, &motion_task) != pdPASS ||
+        xTaskCreate(motion_worker, "duck_motion", 4096, NULL, 5, &motion_task) != pdPASS ||
         xTaskCreate(button_and_watchdog, "duck_button", 3072, NULL, 5, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Control tasks unavailable; no transport started");
         return;

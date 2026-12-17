@@ -223,7 +223,8 @@ static bool in_use, ready, failed;
 static esp_err_t initialize(void)
 {
     /* LCD owns SPI3 exclusively. Do not reset an occupied bus, and never
-     * allocate an LEDC timer/channel: the neck uses LEDC timer/channel 0. */
+     * allocate an LEDC timer/channel: the motion worker owns LEDC timer 0 and
+     * channels 0..4 for the neck and four leg/foot servos. */
     const spi_bus_config_t bus = {
         .sclk_io_num = 48, .mosi_io_num = 45, .miso_io_num = -1,
         .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = sizeof(strip),

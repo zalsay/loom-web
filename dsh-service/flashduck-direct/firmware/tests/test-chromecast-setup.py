@@ -921,7 +921,7 @@ int main(void) {
 def main():
     source = (MAIN / 'direct_ble.c').read_text()
     key_policy = source[source.index('static bool key_is_secure'):source.index('static bool keys_are_secure')]
-    store = source[source.index('static bool cc_identity_matches'):source.index('static int pairing_access')]
+    store = source[source.index('static bool cc_identity_matches'):source.index('#ifndef FLASHDUCK_WOODEN_DOG\nstatic int pairing_access')]
     setup = source[source.index('static void scan_finish'):source.index('static bool cc_connectable')]
     start = source[source.index('static void cc_reconnect_on_host'):source.index('static void reset_connection_state')]
     sync = source[source.index('static void host_sync'):source.index('static void host_task')]
