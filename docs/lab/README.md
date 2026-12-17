@@ -48,7 +48,7 @@ PBC（Project-based-Creation）由项目发起人定义，参考 PBL，核心主
 
 ### 单项样机参考（不是活动的默认项目）
 
-- 木质爬虫：[接线与首次通电](wooden-crawler-wiring.md) · [Three.js 交互接线图](wooden-crawler-wiring.html)。
+- 木质机器狗：[孩子看的接线图](wooden-crawler-wiring.html) · [大人看的接线和通电步骤](wooden-crawler-wiring.md)。
 
 ## 每次活动的最小准备链路
 

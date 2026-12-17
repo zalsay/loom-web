@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1472" viewBox="0 0 1280 1472" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">木质机器狗 · 固件接线图</title>
+  <desc id="desc">鹿小班 S3 CAM DC-DC 版固件 53c816b。图 A 是 L9110S 和 TT 电机，图 B 是 LMD2718 PDM 麦，图 C 是备选 INMP441。唤醒测试只接 USB 和一个麦克风。电源和接地规则位于底部。</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #172b31; }
+    .title { font-size: 48px; font-weight: 750; }
+    .section { font-size: 25px; font-weight: 720; }
+    .label { font-size: 19px; font-weight: 660; }
+    .pin { font-size: 17px; font-weight: 640; }
+    .note { font-size: 17px; fill: #40565c; }
+    .meta { font-size: 15px; fill: #356c68; font-weight: 650; letter-spacing: 1px; }
+    .white { fill: #fff; }
+    .pill { fill: #e5f3ee; }
+    .panel { fill: #fff; stroke: #c6d6d6; stroke-width: 1.5; }
+    .node { fill: #eff7f5; stroke: #91b4ae; stroke-width: 1.5; }
+    .sub { fill: #f1f4f8; stroke: #a8b6c8; stroke-width: 1.5; }
+    .wire { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .clk { stroke: #1c7286; marker-end: url(#blue); }
+    .data { stroke: #7253a1; marker-end: url(#violet); }
+    .power { stroke: #bd492b; }
+    .ground { stroke: #536269; }
+    .motor { stroke: #926514; }
+    .conditional { stroke-dasharray: 8 6; }
+    .cText { fill: #1c7286; }
+    .dText { fill: #7253a1; }
+    .pText { fill: #9b381e; }
+    .gText { fill: #46565c; }
+  </style>
+  <defs>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#1c7286" d="M0 0L10 5L0 10Z"/></marker>
+    <marker id="violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#7253a1" d="M0 0L10 5L0 10Z"/></marker>
+  </defs>
+  <rect width="1280" height="1472" fill="#f2f6f3"/>
+  <rect x="48" y="42" width="56" height="5" rx="2.5" fill="#26766d"/>
+  <text class="meta" x="48" y="76">AILAB / 木质机器狗 / 台架接线</text>
+  <text class="title" x="48" y="134">木质机器狗 · 固件接线图</text>
+  <text class="label" x="50" y="174">鹿小班 ESP32-S3 N16R8 CAM（DC-DC 版） · 固件 53c816b</text>
+  <text class="note" x="50" y="208">A 为默认电机版；B / C 为唤醒测试二选一。按板上丝印接线，图示不是排针物理位置。</text>
+
+  <g id="default-motor">
+    <rect class="panel" x="48" y="230" width="1184" height="430" rx="22"/>
+    <rect x="72" y="252" width="36" height="35" rx="9" fill="#22685f"/>
+    <text class="label white" x="90" y="276" text-anchor="middle">A</text>
+    <text class="section" x="124" y="279">默认版 · Chromecast 遥控 + 单电机</text>
+    <text class="note" x="72" y="310">首次只接 USB；确认两路输出波形后才接驱动，架空并限流点动电机。</text>
+
+    <rect class="node" x="92" y="365" width="324" height="166" rx="14"/>
+    <text class="label" x="112" y="395">S3 CAM</text>
+    <text class="note" x="112" y="423">原生 USB1：5 V + 串口</text>
+    <text class="note" x="112" y="455">SW2：BOOT / IO0</text>
+    <text class="note" x="112" y="482">SW1：RESET / EN</text>
+    <text class="pin cText" x="400" y="452" text-anchor="end">IO47 · H2-16</text>
+    <text class="pin cText" x="400" y="494" text-anchor="end">IO21 · H2-17</text>
+    <text class="pin gText" x="305" y="520" text-anchor="end">GND · H2-20</text>
+    <path class="wire power" d="M83 347H141V365"/>
+    <text class="pin pText" x="150" y="352">电脑 USB</text>
+    <text class="note" x="438" y="377">遥控器走 BLE，无引线</text>
+
+    <rect class="node" x="640" y="407" width="280" height="124" rx="14"/>
+    <text class="label" x="658" y="433">L9110S 电机驱动</text>
+    <text class="pin cText" x="658" y="452">INA</text>
+    <text class="pin cText" x="658" y="494">INB</text>
+    <text class="pin gText" x="756" y="520" text-anchor="middle">GND</text>
+    <text class="pin pText" x="765" y="400">VCC</text>
+    <text class="pin" x="904" y="452" text-anchor="end">OUT A</text>
+    <text class="pin" x="904" y="494" text-anchor="end">OUT B</text>
+
+    <path class="wire clk" d="M416 446H640"/>
+    <path class="wire clk" d="M416 488H640"/>
+    <text class="note cText" x="528" y="434" text-anchor="middle">单向脉冲 ≤ 1 秒</text>
+    <text class="note cText" x="528" y="477" text-anchor="middle">当前固件保持低</text>
+
+    <rect class="sub" x="848" y="332" width="348" height="57" rx="12"/>
+    <text class="label" x="867" y="356">独立限流电源</text>
+    <text class="note" x="867" y="378">电压与限流值按实物规格核对</text>
+    <text class="pin pText" x="861" y="323">＋</text>
+    <text class="pin gText" x="1172" y="323">−</text>
+    <path class="wire power" d="M848 358H752V407"/>
+    <path class="wire ground" d="M1196 360H1208V553H312V531 M756 531V553"/>
+    <circle cx="756" cy="553" r="5" fill="#536269"/>
+    <text class="note gText" x="330" y="577">共地：CAM GND 接电机电源负极作信号参考；驱动电流直接回电源，不经 CAM。</text>
+
+    <rect class="sub" x="1004" y="407" width="192" height="124" rx="14"/>
+    <text class="label" x="1024" y="437">TT 减速电机</text>
+    <text class="note" x="1024" y="465">PH2.0 两针配套插头</text>
+    <text class="note" x="1024" y="498">两根电机线均接输出</text>
+    <path class="wire motor" d="M920 446H1004 M920 488H1004"/>
+
+    <rect class="pill" x="72" y="596" width="1136" height="42" rx="9"/>
+    <text class="note" x="88" y="623">上电默认低 / 低；现版不支持倒车、转向。</text>
+    <text class="pin gText" x="507" y="623">外部下拉</text>
+    <text class="pin gText" x="606" y="623">INA</text>
+    <path class="wire ground" d="M644 617H654L658 612L665 622L672 612L679 622L685 617H704"/>
+    <text class="pin gText" x="713" y="623">GND</text>
+    <text class="pin gText" x="837" y="623">INB</text>
+    <path class="wire ground" d="M875 617H885L889 612L896 622L903 612L910 622L916 617H935"/>
+    <text class="pin gText" x="944" y="623">GND（驱动侧）</text>
+  </g>
+
+  <g id="wake-microphones">
+    <rect class="panel" x="48" y="682" width="1184" height="481" rx="22"/>
+    <text class="section" x="72" y="724">离线唤醒测试 · 只接 USB 和一个麦克风</text>
+    <text class="note" x="72" y="754">识别「小白小白」后只报 USB 串口事件。不接驱动、电机、相机或扬声器。</text>
+    <path d="M640 779V1125" stroke="#c6d6d6" stroke-width="1.5"/>
+
+    <rect x="72" y="782" width="36" height="34" rx="9" fill="#22685f"/>
+    <text class="label white" x="90" y="805" text-anchor="middle">B</text>
+    <text class="label" x="122" y="805">LMD2718 组合板 · PDM（当前物料）</text>
+    <text class="meta" x="74" y="836">WOODEN_DOG_MIC_PDM=ON</text>
+    <rect class="node" x="72" y="859" width="226" height="168" rx="12"/>
+    <rect class="sub" x="380" y="859" width="236" height="168" rx="12"/>
+    <text class="label" x="88" y="885">S3 CAM / 电源</text>
+    <text class="label" x="396" y="885">组合板 MIC 区</text>
+    <text class="pin cText" x="282" y="913" text-anchor="end">IO42 · H2-5</text>
+    <text class="pin dText" x="282" y="945" text-anchor="end">IO14 · H1-19</text>
+    <text class="pin gText" x="282" y="977" text-anchor="end">GND · H2-20</text>
+    <text class="pin pText" x="282" y="1009" text-anchor="end">匹配电源 ＋</text>
+    <text class="pin cText" x="396" y="913">CLK（输入）</text>
+    <text class="pin dText" x="396" y="945">DATA（输出）</text>
+    <text class="pin gText" x="396" y="977">GND</text>
+    <text class="pin pText" x="396" y="1009">VCC（先核规格）</text>
+    <path class="wire clk" d="M298 907H380"/>
+    <path class="wire data" d="M380 939H298"/>
+    <path class="wire ground" d="M298 971H380"/>
+    <path class="wire power conditional" d="M298 1003H380"/>
+    <text class="note" x="74" y="1059">供电电压和 3.3 V 信号兼容性先核对；电源负极共地。</text>
+    <text class="note" x="74" y="1086">IO41 不用；SPK 区 LRCLK / BCLK / SDA 及</text>
+    <text class="note" x="74" y="1113">喇叭均不接。不要把 SPK 的 SDA 当成 MIC 的 DATA。</text>
+
+    <rect x="664" y="782" width="36" height="34" rx="9" fill="#22685f"/>
+    <text class="label white" x="682" y="805" text-anchor="middle">C</text>
+    <text class="label" x="714" y="805">INMP441 · 标准 I²S（备选）</text>
+    <text class="meta" x="666" y="836">WOODEN_DOG_MIC_PDM=OFF</text>
+    <rect class="node" x="664" y="859" width="226" height="168" rx="12"/>
+    <rect class="sub" x="972" y="859" width="236" height="168" rx="12"/>
+    <text class="label" x="680" y="885">S3 CAM</text>
+    <text class="label" x="988" y="885">INMP441</text>
+    <text class="pin cText" x="874" y="909" text-anchor="end">IO42 · H2-5</text>
+    <text class="pin cText" x="874" y="934" text-anchor="end">IO41 · H2-6</text>
+    <text class="pin dText" x="874" y="959" text-anchor="end">IO14 · H1-19</text>
+    <text class="pin pText" x="874" y="984" text-anchor="end">3V3 · H1-1</text>
+    <text class="pin gText" x="874" y="1009" text-anchor="end">GND · H2-20</text>
+    <text class="pin cText" x="988" y="909">SCK / BCLK</text>
+    <text class="pin cText" x="988" y="934">WS / LRCLK</text>
+    <text class="pin dText" x="988" y="959">SD / DOUT</text>
+    <text class="pin pText" x="988" y="984">VDD / VCC</text>
+    <text class="pin gText" x="988" y="1009">GND + L/R</text>
+    <path class="wire clk" d="M890 903H972"/>
+    <path class="wire clk" d="M890 928H972"/>
+    <path class="wire data" d="M972 953H890"/>
+    <path class="wire power" d="M890 978H972"/>
+    <path class="wire ground" d="M890 1003H972"/>
+    <text class="note" x="666" y="1059">L/R 接地选左声道；VDD 只接 3.3 V，不接 5 V。</text>
+    <text class="note" x="666" y="1086">模块若无 SD 下拉，按规格在 SD 与 GND 之间</text>
+    <text class="note" x="666" y="1113">加 100 kΩ 电阻。</text>
+  </g>
+
+  <g id="power-and-not-connected">
+    <rect class="panel" x="48" y="1185" width="1184" height="229" rx="22"/>
+    <text class="section" x="72" y="1228">电源与不接项</text>
+    <rect class="pill" x="72" y="1248" width="1136" height="61" rx="10"/>
+    <text class="pin" x="88" y="1273">CAM 供电二选一：电脑 → 原生 USB1 ／ 外部稳压 5 V → 5V_IN（H1-20）、负极 → GND（H2-20）</text>
+    <text class="note pText" x="88" y="1296">板上两口 USB 的 VBUS 均与 5V_IN 相通。外部 5 V 接入前拔掉 USB；装机供电待验。</text>
+    <text class="note" x="72" y="1340">当前固件不启用 OV3660 / DVP、SPK / 喇叭或舵机；默认电机版也不接任何麦克风。</text>
+    <text class="note" x="72" y="1371">实线表示接线路径；红色虚线表示电源规格待确认。箭头表示信号方向，地线不表示电机供电回流经过 CAM。</text>
+  </g>
+  <text class="meta" x="48" y="1447">图纸 REV 03 · 2026-12-17 · 按固件与板卡资料绘制，未据此完成实机接线验收</text>
+</svg>

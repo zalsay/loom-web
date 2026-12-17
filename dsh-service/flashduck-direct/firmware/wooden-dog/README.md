@@ -2,6 +2,8 @@
 
 独立目标 `wooden-dog-luxiaoban-cam`，不替换 `flashduck-cam`。默认版仅验证单个 TT 直流电机的控制路径：不启动 OV3660、I²S、语音、Wi-Fi、Agent 或鸭子的 BLE 控制服务。没有转向、倒车或舵机指令。外接麦克风后可单独构建下文的本地唤醒测试版。
 
+[完整接线图（SVG）](../../../../docs/lab/wooden-crawler-wiring.svg) · [逐线接线表和首次通电步骤](../../../../docs/lab/wooden-crawler-wiring.md)。图 A 是默认电机版；唤醒测试按图 B 或 C 二选一，并断开驱动、电机和扬声器。
+
 ## 构建
 
 使用 ESP-IDF **6.0.1**。在本目录执行：
@@ -14,7 +16,7 @@ idf.py -B build -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam build
 
 ## 无负载上电
 
-- 首次刷写和验证只接 USB；断开 L9110S 和电机供电，不接外部 5 V。`5V_IN` 与 USB VBUS 相通。
+- 首次刷写和验证只接原生 `USB1`（USB Serial/JTAG）。断开 L9110S 和电机供电，不接外部 5 V。`5V_IN`（H1-20）与板上两口 USB 的 VBUS 相通。
 - 板上原理图标注 SW2 = BOOT/IO0，SW1 = RESET/EN。进入下载模式时按住 BOOT、点按 RESET、再松开 BOOT。
 - 电机控制候选接线：`GPIO47` → L9110S `INA`，`GPIO21` → `INB`，共地。接驱动前须确认实板针脚、驱动输入对 3.3 V 的兼容性、供电及堵转电流；确保 MCU 复位、下载、断电时驱动两路输入也有可靠外部下拉。不要把电机接到 GPIO 上。
 - 用示波器或逻辑分析仪实测两路引脚。固件设计为默认两路低，运行期间只有 `INA` 拉高，每次按住最长 1 秒；松开即停，到时限后回到低。串口启动日志不能替代上电与复位波形验证。
@@ -33,7 +35,7 @@ idf.py -B build -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam build
 
 ### LMD2718＋NS4168 组合板（当前机器狗）
 
-使用 **MIC** 区的 `CLK` → `GPIO42`（H2-5）、`DATA` → `GPIO14`（H1-19），`GND` 共地，`VCC` 按模块额定电压和电源余量核对。**SPK** 区的 `LRCLK`、`BCLK`、`SDA` 全部断开，`GPIO41` 不用。不能把 `SDA` 当作麦克风数据输出。数据脚必须兼容 3.3 V 逻辑。
+只接组合板 **MIC** 区：CAM `GPIO42`（H2-5）→ `CLK`，`DATA` → CAM `GPIO14`（H1-19），`GND` → CAM `GND`（H2-20）。接 `VCC` 前核对模块额定电压和电源余量；若另用电源，其负极也共地。**SPK** 区的 `LRCLK`、`BCLK`、`SDA` 及扬声器全部断开，`GPIO41` 不用。不能把 `SDA` 当作麦克风数据输出。数据脚必须兼容 3.3 V 逻辑。
 
 ```sh
 idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
