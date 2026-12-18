@@ -50,34 +50,43 @@ const steps=()=>listening?micSteps():walkSteps;
 let tilt=.67, scale=1, cy=250;
 function project(x,z,h){const a=yaw, depth=x*Math.sin(a)+z*Math.cos(a);return [410+scale*(x*Math.cos(a)-z*Math.sin(a)),cy+scale*(depth*Math.sin(tilt)-h*Math.cos(tilt))]}
 function path(points,fill,stroke='#304e404f',width=1.5,close=true){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));if(close)ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke()}}
+function rgba(hex,a=1){const n=parseInt(hex.replace('#',''),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function grad(a,b,c,d){const g=ctx.createLinearGradient(a[0],a[1],b[0],b[1]);g.addColorStop(0,c);g.addColorStop(1,d);return g}
 function box(x,z,h,w,d,b,color,side='#657c70'){
  const ring=t=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>project(x+i*w/2,z+j*d/2,t));
  const p=ring(h),q=ring(h+b),i=yaw<0?3:1,j=(i+1)%4;
- path([p[i],p[j],q[j],q[i]],side);path([p[2],p[3],q[3],q[2]],side);path(q,color);
+ path([p[i],p[j],q[j],q[i]],grad(p[i],q[i],side,rgba(side,.7)), '#2f493b88',1);
+ path([p[2],p[3],q[3],q[2]],grad(p[2],q[2],rgba(side,.85),side), '#2f493b88',1);
+ path(q,grad(q[0],q[2],rgba(color,.72),color),'#294c3d99',1.2);
 }
 function dot(x,y,r,fill,stroke){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function screw(x,z,h,r=4){const [u,v]=project(x,z,h);const g=ctx.createRadialGradient(u-r*.4,v-r*.6,1,u,v,r);g.addColorStop(0,'#f8f4dc');g.addColorStop(.45,'#adb4ac');g.addColorStop(1,'#4b5550');dot(u,v,r,g,'#36443e');ctx.strokeStyle='#55635a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(u-r*.55,v);ctx.lineTo(u+r*.55,v);ctx.stroke()}
+function grain(x,z,h,w,d,b,amount=5){for(let i=1;i<=amount;i++){const zz=z-d/2+d*i/(amount+1),p=[];for(let n=0;n<=12;n++){const xx=x-w/2+w*n/12;const wave=Math.sin(n*.8+i*1.7)*2;p.push(project(xx,zz+wave,h+b+1))}path(p,null,'#8e5d37a8',1.05,false)}}
 function label(x,y,s,col='#234c3a',size=20){ctx.font=`650 ${size}px system-ui, sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';const w=ctx.measureText(s).width+22;x=Math.min(810-w/2,Math.max(w/2+10,x));y=Math.max(20,Math.min(430,y));ctx.fillStyle='#fffef7f5';ctx.beginPath();ctx.roundRect(x-w/2,y-size/2-6,w,size+12,8);ctx.fill();ctx.fillStyle=col;ctx.fillText(s,x,y+1)}
 function tag(x,z,h,s,col,size){label(...project(x,z,h),s,col,size)}
 const clamp=t=>Math.max(0,Math.min(1,t)), smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
 function wire(a,b,col,t=1,lift=9){t=clamp(t);if(!t)return;const p=[];for(let i=0;i<=30;i++){let v=t*i/30;p.push(project(...a.map((n,j)=>n+(b[j]-n)*v+(j===2?Math.sin(v*Math.PI)*lift:0))))}path(p,null,'#fffdf2',10,false);path(p,null,col,6,false);for(const u of [p[0],p[p.length-1]])dot(...u,5,col,'#fff')}
 function board(x,z,h,type='main'){
  const mic=type==='mic',main=type==='main',w=152,d=162;
- box(x,z,h,w,d,12,mic?'#9874b4':main?'#347e63':'#587c96');
+ box(x,z,h,w,d,12,mic?'#76529a':main?'#2c705b':'#496d82');
+ for(const sx of [-1,1])for(const sz of [-1,1])screw(x+sx*66,z+sz*71,h+14,4);
  for(let i=-1;i<=1;i+=2)for(let j=-1;j<=1;j+=2)dot(...project(x+i*66,z+j*71,h+12),4,'#fbe6a8');
  for(let i=0;i<9;i++)for(let j of [-1,1])box(x+j*54,z+14*i-56,h+12,8,7,5,'#ffe9a5','#967c45');
  if(mic){dot(...project(x,z,h+18),28,'#d8dce1','#526475');dot(...project(x,z,h+18),6,'#404651')}
  else{box(x,z-14,h+12,main?74:56,main?79:60,12,main?'#d1ddd7':'#263c45');if(main){box(x-20,z+49,h+12,22,18,7,'#e4b554');box(x+20,z+49,h+12,22,18,7,'#bfc7b7')}else box(x+11,z+51,h+12,50,23,11,'#fff2da')}
 }
-function motor(x,z,h,angle=0){box(x-39,z,h,55,72,44,'#c3cbd0','#79828b');box(x+15,z,h,76,86,52,'#ffce52','#c48626');box(x+65,z,h+16,25,18,16,'#fff7db','#b2a78f');const [u,v]=project(x+20,z+44,h+25);dot(u,v,18,'#fff8d9','#aa762f');path([[u,v],[u+14*Math.cos(angle),v+14*Math.sin(angle)]],null,'#9b521e',5,false)}
+function motor(x,z,h,angle=0){box(x-39,z,h,55,72,44,'#b8c3c5','#687a7a');box(x+15,z,h,76,86,52,'#f3bf3f','#a06f22');grain(x+15,z,h,68,78,52,4);for(const dz of [-26,26])screw(x+17,z+dz,h+54,4);box(x+65,z,h+16,25,18,16,'#fff7db','#b2a78f');const [u,v]=project(x+20,z+44,h+25);const rg=ctx.createRadialGradient(u-5,v-7,1,u,v,19);rg.addColorStop(0,'#fffef0');rg.addColorStop(.45,'#f5d88a');rg.addColorStop(1,'#9f762e');dot(u,v,18,rg,'#8d6326');path([[u,v],[u+14*Math.cos(angle),v+14*Math.sin(angle)]],null,'#7d461e',5,false)}
 function remote(x,z,h,press){box(x,z,h,74,145,14,'#fbfbf6','#a0aba8');const [u,v]=project(x,z-30,h+15);dot(u,v,26,press?'#eaad45':'#476658');ctx.fillStyle='white';ctx.font='bold 26px sans-serif';ctx.textAlign='center';ctx.fillText('↑',u,v+5);for(const s of [-1,1])dot(...project(x+15*s,z+26,h+15),8,'#758b83')}
-function wood(x,z,h,w,d,b){box(x,z,h,w,d,b,'#f3c88b','#c28a53')}
+function wood(x,z,h,w,d,b){box(x,z,h,w,d,b,'#bf7e43','#7e4b2b');grain(x,z,h,w,d,b,Math.max(4,Math.round(w/45)));for(const sx of [-1,1])for(const sz of [-1,1])screw(x+sx*w*.38,z+sz*d*.38,h+b+2,3.2)}
 function dog(t){const assembly=step===4,drop=assembly?1-smooth(t):0,phase=assembly?0:Math.PI*4*clamp((t-.16)/.46),swing=Math.sin(phase)*19;
+ ctx.save();ctx.shadowColor='rgba(36,55,41,.28)';ctx.shadowBlur=18;ctx.shadowOffsetY=13;
  for(const side of [-1,1]){
   const z=side*(55+drop*46);
   if(side===1){wood(0,0,91,310,116,19);wood(95,0,110,41,93,53);wood(163,0,143,136,109,84);wood(235,0,146,58,93,40);wood(265,0,167,21,53,20);wood(126,43,193,39,25,63);dot(...project(193,56,193),8,'#2d3d32');wire([-144,0,103],[-201,0,163],'#ae7138',1,6);motor(-46,7,111+drop*87,phase);box(-109,-15,111+drop*100,65,75,13,'#316f59');box(43,-8,111+drop*122,60,68,12,'#557894')}
   for(const end of [-1,1]){const x=107*end,k=x+side*end*swing;const a=project(x,z,102),b=project(k,z,23);path([a,b],null,'#97673b',30,false);path([a,b],null,'#e9b06c',24,false);wood(k+8,z,2,56,27,21);dot(...a,7,'#ebd9ae','#684c32')}
   wire([-107-side*swing*.5,z,68],[107+side*swing*.5,z,68],'#9b6739',1,0)
  }
+ ctx.restore();
  if(assembly){tag(-107,0,174+drop*90,'主板');tag(52,0,176+drop*103,'马达小板');tag(0,125,9,'线要避开腿和转轴')}
  else{tag(0,0,258,'先架空，再落地');tag(0,112,0,t<.62?'短按 ↑':'松开，停下')}
 }
