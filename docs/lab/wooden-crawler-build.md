@@ -2,7 +2,7 @@
 
 拿到已经调好的主板、遥控器和配套线束，从找零件开始。**走路做 6 步；听声音是独立选做活动，不是第 7 步。**
 
-[分步动画](wooden-crawler-build.html) · [孩子看的端口图](wooden-crawler-wiring.html) · [成人接线图](wooden-crawler-wiring.svg) · [逐线核对表](wooden-crawler-wiring.md)
+[分步动画](wooden-crawler-build.html) · [Blender 写实预览](wooden-dog-realistic-hero.png) · [孩子看的端口图](wooden-crawler-wiring.html) · [成人接线图](wooden-crawler-wiring.svg) · [逐线核对表](wooden-crawler-wiring.md)
 
 ## 开始前，先分工
 
@@ -108,3 +108,9 @@
 | 独立选做：唤醒词和对照词分别有什么提示 | | |
 
 **出现异常就先断电。** 上电就转：拔下马达后复核 `INA / INB`、下拉和配套线序。只响不转：检查机构卡点、插头和限流设置，不提高电压硬试。遥控没反应：确认已连接、15 秒窗口未过、按键已释放。声音没有提示：先核对反馈接口是否工作、主板版本是否匹配，再检查麦克风接线。
+
+## Blender 写实预览
+
+[打开渲染图](wooden-dog-realistic-hero.png) · [下载 Blender 场景](wooden-dog-realistic.blend) · [查看生成脚本](../../tools/render_wooden_dog_scene.py)
+
+这张图用 Blender 4.5.3 生成，展示木纹、木架倒角、螺丝、PCB、马达金属端盖、线束和麦克风的材质关系。模型比例用于教学展示，不是木架加工图，也没有替代端口接线图和实物测量
