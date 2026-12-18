@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1472" viewBox="0 0 1280 1472" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">木质机器狗 · 固件接线图</title>
-  <desc id="desc">鹿小班 S3 CAM DC-DC 版固件 53c816b。图 A 是 L9110S 和 TT 电机，图 B 是 LMD2718 PDM 麦，图 C 是备选 INMP441。唤醒测试只接 USB 和一个麦克风。电源和接地规则位于底部。</desc>
+  <title id="title">木质机器狗 · 现场接线图</title>
+  <desc id="desc">鹿小班 S3 CAM DC-DC 版固件 53c816b。图 A 是 L9110S 和 TT 电机，图 B 是 LMD2718 PDM 麦，图 C 是备选 INMP441。使用预装主板，唤醒测试只选一个麦克风。电源和接地规则位于底部。</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #172b31; }
     .title { font-size: 48px; font-weight: 750; }
@@ -32,8 +32,8 @@
   </defs>
   <rect width="1280" height="1472" fill="#f2f6f3"/>
   <rect x="48" y="42" width="56" height="5" rx="2.5" fill="#26766d"/>
-  <text class="meta" x="48" y="76">AILAB / 木质机器狗 / 台架接线</text>
-  <text class="title" x="48" y="134">木质机器狗 · 固件接线图</text>
+  <text class="meta" x="48" y="76">AILAB / 木质机器狗 / 现场接线</text>
+  <text class="title" x="48" y="134">木质机器狗 · 现场接线图</text>
   <text class="label" x="50" y="174">鹿小班 ESP32-S3 N16R8 CAM（DC-DC 版） · 固件 53c816b</text>
   <text class="note" x="50" y="208">A 为默认电机版；B / C 为唤醒测试二选一。按板上丝印接线，图示不是排针物理位置。</text>
 
@@ -42,18 +42,18 @@
     <rect x="72" y="252" width="36" height="35" rx="9" fill="#22685f"/>
     <text class="label white" x="90" y="276" text-anchor="middle">A</text>
     <text class="section" x="124" y="279">默认版 · Chromecast 遥控 + 单电机</text>
-    <text class="note" x="72" y="310">首次只接 USB；确认两路输出波形后才接驱动，架空并限流点动电机。</text>
+    <text class="note" x="72" y="310">使用预装主板。先不插马达，核对停机和限时保护，再断电接马达、架空点动。</text>
 
     <rect class="node" x="92" y="365" width="324" height="166" rx="14"/>
     <text class="label" x="112" y="395">S3 CAM</text>
-    <text class="note" x="112" y="423">原生 USB1：5 V + 串口</text>
+    <text class="note" x="112" y="423">主板电源：用配套接口</text>
     <text class="note" x="112" y="455">SW2：BOOT / IO0</text>
     <text class="note" x="112" y="482">SW1：RESET / EN</text>
     <text class="pin cText" x="400" y="452" text-anchor="end">IO47 · H2-16</text>
     <text class="pin cText" x="400" y="494" text-anchor="end">IO21 · H2-17</text>
     <text class="pin gText" x="305" y="520" text-anchor="end">GND · H2-20</text>
     <path class="wire power" d="M83 347H141V365"/>
-    <text class="pin pText" x="150" y="352">电脑 USB</text>
+    <text class="pin pText" x="150" y="352">预先核对的主板供电线束</text>
     <text class="note" x="438" y="377">遥控器走 BLE，无引线</text>
 
     <rect class="node" x="640" y="407" width="280" height="124" rx="14"/>
@@ -99,14 +99,14 @@
 
   <g id="wake-microphones">
     <rect class="panel" x="48" y="682" width="1184" height="481" rx="22"/>
-    <text class="section" x="72" y="724">离线唤醒测试 · 只接 USB 和一个麦克风</text>
-    <text class="note" x="72" y="754">识别「小白小白」后只报 USB 串口事件。不接驱动、电机、相机或扬声器。</text>
+    <text class="section" x="72" y="724">单独试听 · 麦克风二选一</text>
+    <text class="note" x="72" y="754">须事先备好可见提示；没有提示设备就跳过。不接驱动、电机、相机或扬声器。</text>
     <path d="M640 779V1125" stroke="#c6d6d6" stroke-width="1.5"/>
 
     <rect x="72" y="782" width="36" height="34" rx="9" fill="#22685f"/>
     <text class="label white" x="90" y="805" text-anchor="middle">B</text>
     <text class="label" x="122" y="805">LMD2718 组合板 · PDM（当前物料）</text>
-    <text class="meta" x="74" y="836">WOODEN_DOG_MIC_PDM=ON</text>
+    <text class="meta" x="74" y="836">使用配好组合板的主板</text>
     <rect class="node" x="72" y="859" width="226" height="168" rx="12"/>
     <rect class="sub" x="380" y="859" width="236" height="168" rx="12"/>
     <text class="label" x="88" y="885">S3 CAM / 电源</text>
@@ -130,7 +130,7 @@
     <rect x="664" y="782" width="36" height="34" rx="9" fill="#22685f"/>
     <text class="label white" x="682" y="805" text-anchor="middle">C</text>
     <text class="label" x="714" y="805">INMP441 · 标准 I²S（备选）</text>
-    <text class="meta" x="666" y="836">WOODEN_DOG_MIC_PDM=OFF</text>
+    <text class="meta" x="666" y="836">使用配好独立麦克风的主板</text>
     <rect class="node" x="664" y="859" width="226" height="168" rx="12"/>
     <rect class="sub" x="972" y="859" width="236" height="168" rx="12"/>
     <text class="label" x="680" y="885">S3 CAM</text>
@@ -159,10 +159,10 @@
     <rect class="panel" x="48" y="1185" width="1184" height="229" rx="22"/>
     <text class="section" x="72" y="1228">电源与不接项</text>
     <rect class="pill" x="72" y="1248" width="1136" height="61" rx="10"/>
-    <text class="pin" x="88" y="1273">CAM 供电二选一：电脑 → 原生 USB1 ／ 外部稳压 5 V → 5V_IN（H1-20）、负极 → GND（H2-20）</text>
-    <text class="note pText" x="88" y="1296">板上两口 USB 的 VBUS 均与 5V_IN 相通。外部 5 V 接入前拔掉 USB；装机供电待验。</text>
+    <text class="pin" x="88" y="1273">主板只用已核对的供电接口。若采用稳压 5 V 线束：正极 → 5V_IN（H1-20）、负极 → GND（H2-20）</text>
+    <text class="note pText" x="88" y="1296">板上两口 USB 的 VBUS 均与 5V_IN 相通。禁止双路供电；不直连裸电芯。</text>
     <text class="note" x="72" y="1340">当前固件不启用 OV3660 / DVP、SPK / 喇叭或舵机；默认电机版也不接任何麦克风。</text>
     <text class="note" x="72" y="1371">实线表示接线路径；红色虚线表示电源规格待确认。箭头表示信号方向，地线不表示电机供电回流经过 CAM。</text>
   </g>
-  <text class="meta" x="48" y="1447">图纸 REV 03 · 2026-12-17 · 按固件与板卡资料绘制，未据此完成实机接线验收</text>
+  <text class="meta" x="48" y="1447">图纸 REV 04 · 2026-12-18 · 按固件与板卡资料绘制，未据此完成实机接线验收</text>
 </svg>

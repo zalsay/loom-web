@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1492" viewBox="0 0 1000 1492" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">小木狗的接线图</title>
-  <desc id="desc">一次只试一样。两种试法都用电脑 USB 口连小狗主板 USB1。试走路：主板 IO47 连马达小板 INA，IO21 连 INB，GND 连 GND。两针马达口接马达插头，马达小板电源正负分别连 VCC 和 GND。试试小狗听你说话：主板 IO42 连麦克风 CLK，IO14 连 DATA，GND 连 GND。麦克风 VCC 供电由大人核对。大人接线和通电。</desc>
+  <desc id="desc">一次只试一样。固件和接口已由大人准备好。试走路：主板 IO47 连马达小板 INA，IO21 连 INB，GND 连 GND。两针马达口接马达插头，马达小板电源正负分别连 VCC 和 GND。试试小狗听你说话：主板 IO42 连麦克风 CLK，IO14 连 DATA，GND 连 GND。麦克风 VCC 供电由大人核对。大人接线和通电。</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #27372d; }
     .title { font-size: 65px; font-weight: 780; letter-spacing: 2px; }
@@ -18,12 +18,6 @@
     .part { stroke: #3c544a; stroke-width: 3; }
   </style>
   <defs>
-    <g id="computer">
-      <rect class="part" x="-58" y="-42" width="116" height="77" rx="9" fill="#c7dce6"/>
-      <rect x="-46" y="-30" width="92" height="53" rx="3" fill="#ecf9ff"/>
-      <path class="part" d="M-58 35H58L72 49H-72Z" fill="#a7c2cf" stroke-linejoin="round"/>
-      <circle cx="0" cy="-36" r="2" fill="#3c544a"/>
-    </g>
     <g id="main-board">
       <rect class="part" x="-58" y="-44" width="116" height="88" rx="13" fill="#acd6ad"/>
       <rect x="-30" y="-23" width="60" height="46" rx="6" fill="#4b6e60"/>
@@ -64,10 +58,7 @@
     <text class="label white" x="95" y="285">1</text>
     <text class="section" x="139" y="289">试走路</text>
 
-    <use href="#computer" transform="translate(112 335) scale(.42)"/>
-    <text class="body" x="153" y="344">电脑 USB 口</text>
-    <path class="line" d="M332 336H524" stroke="#397c95"/>
-    <text class="body" x="544" y="344">小狗主板 USB1</text>
+    <text class="body" x="77" y="344">先看小狗主板和马达小板上的三个口</text>
 
     <rect x="77" y="374" width="284" height="178" rx="18" fill="#fcfff9" stroke="#bad5aa" stroke-width="2"/>
     <rect x="639" y="374" width="284" height="178" rx="18" fill="#fcfff9" stroke="#bad5aa" stroke-width="2"/>
@@ -108,10 +99,7 @@
     <text class="label white" x="95" y="839">2</text>
     <text class="section" x="139" y="843">试试小狗听你说话</text>
 
-    <use href="#computer" transform="translate(112 889) scale(.42)"/>
-    <text class="body" x="153" y="898">电脑 USB 口</text>
-    <path class="line" d="M332 890H524" stroke="#397c95"/>
-    <text class="body" x="544" y="898">小狗主板 USB1</text>
+    <text class="body" x="77" y="898">只试听声音时，找主板和小麦克风上的三个口</text>
 
     <rect x="77" y="928" width="284" height="178" rx="18" fill="#fffaff" stroke="#d2bfdf" stroke-width="2"/>
     <rect x="639" y="928" width="284" height="178" rx="18" fill="#fffaff" stroke="#d2bfdf" stroke-width="2"/>
@@ -140,12 +128,12 @@
     <text class="small" x="501" y="1182">电源 −</text><path class="line" d="M586 1175H635" stroke="#64716c" stroke-dasharray="8 7"/>
     <text class="pin" x="651" y="1184">GND</text><text class="mini" x="736" y="1183">（麦克风上）</text>
 
-    <text class="body" x="77" y="1243">说「小白小白」，和大人一起看电脑有没有提示</text>
-    <text class="small" x="77" y="1281">这一张不接马达和喇叭</text>
+    <text class="body" x="77" y="1243">说「小白小白」，看看大人指给你的提示有没有出现</text>
+    <text class="small" x="77" y="1281">没有提示设备就跳过。这一张不接马达小板、马达和喇叭</text>
   </g>
 
   <rect x="45" y="1333" width="910" height="126" rx="29" fill="#ffedc5"/>
   <text class="section" x="77" y="1383">你找零件，大人接线和通电</text>
   <text class="small" x="78" y="1420">认口上的字，不按颜色猜。图不代表插口的实际位置</text>
-  <text class="small" x="78" y="1447">主板有两个 USB 口，请大人指出哪一个是 USB1</text>
+  <text class="small" x="78" y="1447">主板用备好的电源。换线前，让大人先关掉所有电源</text>
 </svg>

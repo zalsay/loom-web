@@ -1,9 +1,9 @@
-# 木质机器狗：当前固件接线与首次通电
+# 木质机器狗：现场接线与通电检查
 
-更新：2026-12-17。适用于 `53c816b` 的 `wooden-dog-luxiaoban-cam`，板卡为**鹿小班 ESP32-S3 N16R8 CAM（DC-DC 版）**。本页按代码和板卡资料绘制，不代表已接线或已通过实机验收。`H1`、`H2` 是原理图排针编号，不是板子的左右侧；**先核对 PCB 版本及 `IOxx` 丝印，不要凭 USB 接口方向数针**。
+更新：2026-12-18。适用于 `53c816b` 的 `wooden-dog-luxiaoban-cam`，板卡为**鹿小班 ESP32-S3 N16R8 CAM（DC-DC 版）**。本页按代码和板卡资料绘制，不代表已接线或已通过实机验收。`H1`、`H2` 是原理图排针编号，不是板子的左右侧；**先核对 PCB 版本及 `IOxx` 丝印，不要凭 USB 接口方向数针**。
 
-- [从零搭建到验收](wooden-crawler-build.md) · [分步 3D 搭建动画](wooden-crawler-build.html) · [孩子看的接线图](wooden-crawler-wiring.html) · [大人核对用的完整接线图（SVG，可打印）](wooden-crawler-wiring.svg)
-- [固件构建与遥控操作](../../dsh-service/flashduck-direct/firmware/wooden-dog/README.md) · [板卡资料](https://www.xinlucity.com/?s=resourcedetail/index/id/555.html) · [DC-DC 版板卡原理图](https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf)
+- [现场搭建到验收](wooden-crawler-build.md) · [分步 3D 搭建动画](wooden-crawler-build.html) · [孩子看的接线图](wooden-crawler-wiring.html) · [大人核对用的完整接线图（SVG，可打印）](wooden-crawler-wiring.svg)
+- [板卡资料](https://www.xinlucity.com/?s=resourcedetail/index/id/555.html) · [DC-DC 版板卡原理图](https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf)
 
 ![木质机器狗接线图：电机、PDM 麦克风和备选 I²S 麦克风](wooden-crawler-wiring.svg)
 
@@ -11,17 +11,17 @@
 
 | 图 | 固件与用途 | 接什么 |
 | --- | --- | --- |
-| A | 默认版：用 Chromecast BLE 遥控验证一只 TT 电机 | 起步只接 CAM 的电脑 USB；确认 GPIO 波形后再逐步接驱动和电机，不接麦克风 |
-| B | 唤醒测试版：`WOODEN_DOG_WAKE=ON`、`WOODEN_DOG_MIC_PDM=ON` | CAM 的电脑 USB + LMD2718＋NS4168 组合板的 **MIC 区** |
-| C | 唤醒测试版：`WOODEN_DOG_WAKE=ON`、`WOODEN_DOG_MIC_PDM=OFF` | CAM 的电脑 USB + 独立 INMP441 模块；不与 B 共接 |
+| A | 默认版：用 Chromecast BLE 遥控验证一只 TT 电机 | 预装主板与配套供电；先空载验证，再断电接电机，不接麦克风 |
+| B | 预装组合板唤醒版 | 配好供电和提示接口的主板 + LMD2718＋NS4168 组合板的 **MIC 区** |
+| C | 预装独立麦克风唤醒版 | 配好供电和提示接口的主板 + 独立 INMP441 模块；不与 B 共接 |
 
-B/C 验收时**断开驱动、电机和扬声器**。唤醒固件仍保留 BLE HID 遥控代码，但识别「小白小白」只报 USB 串口事件，不会使能电机或播报。当前独立固件不启用 OV3660 相机、扬声器、Wi-Fi 或舵机；相机 DVP 排线、SPK 信号和喇叭均不接。这替代了曾把 `GPIO14` 画到扬声器 `SDA` 的样机方案。
+B/C 验收时**断开驱动、电机和扬声器**。原版只输出识别事件，不自带可见提示，识别不会启动电机或播报。须另备能显示事件的反馈接口，没有就跳过此项。当前独立固件不启用 OV3660 相机、扬声器、Wi-Fi 或舵机；相机 DVP 排线、SPK 信号和喇叭均不接。这替代了曾把 `GPIO14` 画到扬声器 `SDA` 的样机方案。
 
 ## A · 默认电机版
 
 | 从哪里接 | 接到哪里 | 说明 |
 | --- | --- | --- |
-| 电脑 USB | CAM 原生 `USB1`（USB-C） | 原理图中直连 ESP32-S3 `USB_D±`，同一根线提供 5 V 和 USB Serial/JTAG；另一口 `USB2` 连 CH340，不是本固件的默认日志口 |
+| 预先验证的主板电源线 | 主板配套供电口 | 只接一套主板电源；若使用稳压 5 V 线束，正极接 `5V_IN`（H1-20）、负极接 `GND`（H2-20）。禁止同时通过 USB 供电 |
 | CAM `GPIO47`（H2-16） | L9110S `INA` | 3.3 V 逻辑；固件只在这个输入发出最长 1 秒的单向脉冲 |
 | CAM `GPIO21`（H2-17） | L9110S `INB` | 3.3 V 逻辑；当前固件一直保持低 |
 | 台架独立限流电源正极 | L9110S `VCC` | 电压和限流应按实物驱动板及 TT 电机规格设定，不从 CAM 的 3.3 V 排针取电 |
@@ -56,9 +56,9 @@ B/C 验收时**断开驱动、电机和扬声器**。唤醒固件仍保留 BLE H
 
 ## 上电、换线和装机电源
 
-1. **先只接电脑 USB。** 不接外部 5 V，也不接 L9110S 和电机。用示波器或逻辑分析仪确认上电、复位、下载及停止时两路安全状态，再按固件说明验证遥控触发和断连停机。串口日志不能代替波形。
+1. **先确认预检通过。** 成人提前验证上电、复位、停止及遥控断连时两路输出安全。现场先用配套接口给主板供电，不接电机。无预检记录则先空载测量，不能用指示灯代替波形。
 2. **电机单独验收。** 先加驱动，不插电机；波形和供电确认后，再架空底盘并限流、短时点动。出现机构卡滞、异常电流或重启立即断电。
-3. **唤醒单独验收。** 断电后按 B 或 C 接一块麦克风，保持驱动、电机和扬声器脱开。重新接 USB，确认串口出现 `Listening locally for 小白小白`；分别说「小白小白」「小白」「小鸭小鸭」，观察命中、漏识和误报。
-4. **装机供电是待验选项。** [候选稳压模块](https://item.taobao.com/item.htm?id=1080054056933&skuId=6130463656903)标称 5 V／3.3 V，Type-C 是充电输入。先核对模块线序、极性、输出电压和带载能力，才能用模块稳压 `5 V` → CAM `5V_IN`（H1-20）、模块 `GND` → CAM `GND`（H2-20）。`5V_IN` 与板上两口 USB 的 VBUS 相通，**接外部 5 V 前拔掉 USB；插 USB 前断开外部 5 V**。裸电芯不直连。电机继续单独限流供电，待整机起步不掉压、不复位，再评估合并供电。
+3. **唤醒单独验收。** 断电后按 B 或 C 接一块麦克风，保持驱动、电机和扬声器脱开。确认预装的提示接口能显示唤醒事件，再分别说「小白小白」「小白」「小鸭小鸭」，观察命中、漏识和误报。
+4. **备课供电参考（非现场选配）。** [候选稳压模块](https://item.taobao.com/item.htm?id=1080054056933&skuId=6130463656903)标称 5 V／3.3 V，Type-C 是充电输入。先核对模块线序、极性、输出电压和带载能力，才能用模块稳压 `5 V` → CAM `5V_IN`（H1-20）、模块 `GND` → CAM `GND`（H2-20）。`5V_IN` 与板上两口 USB 的 VBUS 相通，**接外部 5 V 前拔掉 USB；插 USB 前断开外部 5 V**。裸电芯不直连。电机继续单独限流供电，待整机起步不掉压、不复位，再评估合并供电。
 
 **待上板核对：** PCB 丝印、组合板 MIC 供电及逻辑电平、驱动的电平和带载能力、电机电流、外部下拉、装机供电和机械行程。本图未替代这些检查。

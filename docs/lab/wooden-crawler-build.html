@@ -3,64 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>木质机器狗 · 分步搭建 3D 动画</title>
+<title>小木狗的装配桌 · 现场版</title>
 <style>
-:root{color-scheme:light;--ink:#21372e;--muted:#607168;--paper:#fffaf0;--green:#2f7b57;--green-soft:#e8f3e5;--purple:#73509d;--purple-soft:#f1eafa;--orange:#b4602e;--line:#bfd0c3;--floor:#dbe8dc}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}main{max-width:1440px;margin:auto;padding:28px clamp(14px,3vw,44px) 48px}a{color:#176550;text-underline-offset:.2em}header{max-width:920px}h1{margin:0;font-size:clamp(2rem,5vw,3.8rem);line-height:1.08}header p{margin:.6rem 0;color:var(--muted);font-size:1.1rem}.links{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;margin:1rem 0}.notice{max-width:1050px;border-left:5px solid var(--orange);background:#fff0df;padding:.75rem 1rem;border-radius:0 10px 10px 0}.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:18px;margin-top:20px}.panel{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 28px #355c4112;overflow:hidden}.viewer{padding:12px}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 2px 12px}.button{border:1px solid #9fb9a5;border-radius:9px;background:#f5fbf4;color:var(--ink);padding:8px 12px;font:inherit;cursor:pointer}.button:hover,.button:focus-visible{background:#e4f1e4;outline:2px solid #4c9972;outline-offset:2px}.button.primary{background:var(--green);border-color:var(--green);color:#fff}.step-count{margin-left:auto;color:var(--muted);font-weight:700}.stage{position:relative;height:min(64vw,700px);min-height:500px;overflow:hidden;border-radius:14px;background:linear-gradient(#edf7ed,#eaf3e8 62%,#d5e4d6 62%);perspective:1100px}.stage::before{content:"";position:absolute;inset:62% -25% -15%;background:repeating-linear-gradient(0deg,#d2e2d4 0 1px,transparent 1px 48px),repeating-linear-gradient(90deg,#d2e2d4 0 1px,transparent 1px 48px);transform:perspective(600px) rotateX(58deg);transform-origin:top;opacity:.75}.world{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(56deg) rotateZ(-1deg) translateY(-20px);transition:transform .6s ease}.part{position:absolute;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.2,.8,.2,1),opacity .4s,filter .4s;opacity:0}.part.show{opacity:1}.box{position:relative;width:150px;height:90px;border:3px solid #3c544a;border-radius:14px;background:#aad5aa;box-shadow:0 18px 0 #8eb990,0 22px 14px #234a2d2b}.box::before,.box::after{content:"";position:absolute;width:16px;height:16px;background:#dae8df;border:2px solid #3c544a;border-radius:4px;top:35px}.box::before{left:-12px}.box::after{right:-12px}.box .chip{position:absolute;left:46px;top:20px;width:58px;height:45px;border-radius:7px;background:#416858;box-shadow:inset 0 0 0 4px #6f947d}.box .check{position:absolute;left:63px;top:30px;width:27px;height:14px;border-left:4px solid #e7f8d9;border-bottom:4px solid #e7f8d9;transform:rotate(-45deg)}.box small{position:absolute;left:12px;top:-25px;font-weight:750;font-size:16px;white-space:nowrap}.driver .box{width:132px;height:83px;background:#b9d09f;box-shadow:0 18px 0 #92af7b,0 22px 14px #234a2d2b}.driver .chip{left:32px;top:17px;width:40px;height:45px;background:#536744;box-shadow:none}.driver .terminal{position:absolute;right:12px;top:25px;width:30px;height:31px;border:2px solid #8c815e;border-radius:6px;background:#fff6d3}.driver .terminal::after{content:"";position:absolute;left:7px;right:7px;top:9px;height:3px;background:#9e936e;box-shadow:0 9px #9e936e}.motor .body{width:110px;height:80px;border:3px solid #3c544a;border-radius:13px;background:#f5d35f;box-shadow:0 17px 0 #c9a83f,0 22px 14px #234a2d2b;position:relative}.motor .body::before{content:"";position:absolute;left:20px;right:18px;top:18px;height:4px;background:#d0a53a;box-shadow:0 18px #d0a53a,0 36px #d0a53a}.motor .plug{position:absolute;right:-24px;top:29px;width:25px;height:23px;border:3px solid #3c544a;border-radius:6px;background:#fff3c5}.mic .body{width:150px;height:85px;border:3px solid #3c544a;border-radius:13px;background:#bed9bf;box-shadow:0 18px 0 #91b593,0 22px 14px #234a2d2b;position:relative}.mic .body::before{content:"";position:absolute;right:19px;top:16px;width:48px;height:48px;border:3px solid #3c544a;border-radius:50%;background:#eef0e8;box-shadow:inset 0 0 0 8px #d5dfd0}.mic .body::after{content:"";position:absolute;left:18px;top:21px;width:27px;height:40px;border-radius:6px;background:#557466}.remote .body{width:115px;height:48px;border:3px solid #3c544a;border-radius:20px;background:#c9d9e8;box-shadow:0 12px 0 #97afc3,0 18px 12px #234a2d2b;position:relative}.remote .body::before{content:"↑";position:absolute;left:39px;top:1px;font-size:31px;font-weight:800;color:#426a87}.remote .body::after{content:"BLE";position:absolute;right:9px;top:13px;font-size:11px;font-weight:800;color:#41657c}.laptop .body{width:120px;height:75px;border:3px solid #3c544a;border-radius:8px;background:#cde1ed;box-shadow:0 12px 0 #99b8c9,0 18px 12px #234a2d2b;position:relative}.laptop .body::before{content:"";position:absolute;inset:12px;background:#effaff;border-radius:3px}.laptop .body::after{content:"";position:absolute;left:-16px;right:-16px;bottom:-18px;height:18px;background:#adc7d3;border:3px solid #3c544a;clip-path:polygon(8% 0,92% 0,100% 100%,0 100%)}.battery .body{width:105px;height:58px;border:3px solid #3c544a;border-radius:9px;background:#f0cf64;box-shadow:0 13px 0 #c5a63d,0 18px 12px #234a2d2b;position:relative}.battery .body::after{content:"＋ －";position:absolute;inset:11px;font-size:24px;font-weight:800;color:#815d2c;letter-spacing:14px}.label3d{position:absolute;top:-34px;left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:800;font-size:17px;color:#244434;text-shadow:0 1px #fff}.cable{position:absolute;height:7px;border-radius:8px;transform-origin:left center;opacity:0;transition:opacity .4s,filter .4s;box-shadow:0 2px 3px #234a2d44}.cable.show{opacity:1}.cable.active{filter:brightness(1.25) saturate(1.5);height:10px}.cable.usb{background:#397c95}.cable.green{background:#397751}.cable.orange{background:#b36631}.cable.gray{background:#64716c}.cable.purple{background:#75519c}.cable.dashed{background:repeating-linear-gradient(90deg,#b36631 0 13px,transparent 13px 21px);box-shadow:none}.world-note{position:absolute;left:16px;bottom:16px;background:#ffffffdd;border:1px solid #b8cdbd;border-radius:10px;padding:7px 10px;color:#476056;font-size:13px;z-index:3}.side{padding:18px}.side h2{margin:0 0 4px;font-size:1.35rem}.side .intro{margin:.2rem 0 1rem;color:var(--muted)}.steps{display:grid;gap:8px}.step{display:grid;grid-template-columns:38px 1fr;gap:9px;align-items:start;border:1px solid #d2e0d3;background:#f8fcf7;border-radius:10px;padding:9px;text-align:left;cursor:pointer;color:inherit;font:inherit}.step:hover,.step:focus-visible{border-color:#5f9c72;outline:2px solid #6ca27a;outline-offset:1px}.step.active{background:#e3f2e3;border-color:#4c9565}.num{width:28px;height:28px;border-radius:50%;background:#d6e7d6;color:#2b6348;display:grid;place-items:center;font-weight:800}.step.active .num{background:#317a55;color:#fff}.step strong{display:block}.step small{display:block;color:var(--muted);line-height:1.35;margin-top:2px}.info{margin-top:15px;padding:12px;border-radius:12px;background:#fff6e5;border-left:4px solid #c37a3d}.info b{display:block;margin-bottom:3px}.legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px;color:var(--muted);font-size:13px}.legend span{display:inline-flex;align-items:center;gap:5px}.dot{width:12px;height:5px;border-radius:5px;display:inline-block}.dot.usb{background:#397c95}.dot.green{background:#397751}.dot.orange{background:#b36631}.dot.gray{background:#64716c}.dot.purple{background:#75519c}.after{margin-top:22px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.after article{border:1px solid var(--line);background:#fff;border-radius:14px;padding:14px}.after h2{font-size:1.05rem;margin:0 0 7px}.after ul{margin:0;padding-left:1.2rem}.footer{margin-top:22px;color:var(--muted);font-size:.9rem}@media(max-width:900px){.app{grid-template-columns:1fr}.stage{height:540px;min-height:480px}.side{order:-1}.after{grid-template-columns:1fr}}@media print{.toolbar,.side,.links{display:none}.app{display:block}.stage{height:640px}.after{break-before:page}}
+*{box-sizing:border-box}body{margin:0;background:#f6f4eb;color:#213f34;font:16px/1.6 system-ui,"PingFang SC",sans-serif}main{max-width:1380px;margin:auto;padding:30px clamp(14px,4vw,58px)}header,.row,nav,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header{justify-content:space-between;margin-bottom:22px}h1,h2,p{margin:0}h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.04em}header p,small,footer{color:#55695f}button,select{font:inherit;cursor:pointer;border:1px solid #b7c9be;border-radius:10px;color:inherit;background:#fff;padding:8px 14px}button:hover{border-color:#247454}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #dc8e37;outline-offset:3px}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],.primary{background:#195c46;color:white;border-color:#195c46}.safety{border-left:5px solid #d6993f;padding:10px 16px;background:#fff0ce;margin-bottom:18px;border-radius:0 10px 10px 0}.desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,32%);border-radius:22px;border:1px solid #c6d5c9;background:#fff;overflow:hidden}.view{min-width:0;display:flex;flex-direction:column;background:#e9f2e7}.row{justify-content:space-between;padding:18px 22px 0}.row strong{color:#2e684f;letter-spacing:.06em}.row button{padding:6px 11px;font-size:14px}.scene{flex:1;display:flex;align-items:center;justify-content:center}canvas{display:block;width:100%;aspect-ratio:820/450;touch-action:pan-y;cursor:grab}canvas:active{cursor:grabbing}.hint{text-align:center;padding:4px 12px 12px;font-size:14px;color:#496557}.controls{background:#fff;border-top:1px solid #d8dfd5;padding:14px;justify-content:center}.controls button{font-size:15px;padding:9px 12px}aside{padding:24px;border-left:1px solid #d4dfd5}h2{font-size:26px;line-height:1.35;margin-bottom:10px}#action{padding:12px 14px;background:#f3f5ed;border-radius:12px;margin:12px 0;font-weight:600}#list{display:grid;gap:5px;margin-top:15px}#list button{text-align:left;display:flex;align-items:center;gap:12px;border:0;padding:9px 12px;background:#f7f8f5}#list button[aria-current=step]{background:#d9eedc;color:#184c36;font-weight:750}#list b{font-variant-numeric:tabular-nums;color:#387355}#pins{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}#pins span{border:1px solid #c2d3ca;border-radius:7px;padding:3px 9px;font-size:15px;font-weight:600}#micChoice{width:100%;margin-bottom:15px}footer{margin:16px 0;font-size:14px}a{color:#205f4d;text-underline-offset:4px}footer nav{margin-top:10px;gap:17px}body.listen .view{background:#f1ecf8}body.listen #list button[aria-current=step]{background:#eee3fa}body.listen h2{color:#643d82}[hidden]{display:none!important}@media(max-width:900px){.desk{grid-template-columns:1fr}aside{border:0;border-top:1px solid #d4dfd5;padding:18px}#list{grid-template-columns:1fr 1fr}main{padding-top:14px}.controls{gap:5px;padding:10px 5px}.controls button{padding:8px}.hint{font-size:12px}.row{padding:10px 14px 0}.safety{font-size:14px}#list button{font-size:14px;padding:8px;gap:6px}h2{font-size:23px}}@media(max-width:440px){.controls button{font-size:13px}header{margin-bottom:12px}header p{font-size:14px}.row strong{font-size:14px}#list{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
-<main>
-<header>
-<h1>木质机器狗 · 分步搭建</h1>
-<p>用 3D 动画看每一步怎么摆、怎么接、怎么验收。图中的零件是示意形状，真正接线以大人核对的接线图和主板丝印为准</p>
-<div class="links"><a href="wooden-crawler-build.md">打开完整搭建文档</a><a href="wooden-crawler-wiring.html">打开孩子版端口图</a><a href="wooden-crawler-wiring.svg">打开详细接线图</a><a href="../../dsh-service/flashduck-direct/firmware/wooden-dog/README.md">打开固件说明</a></div>
-<div class="notice"><strong>安全停点：</strong>孩子找零件和观察结果；成人接线、供电、刷写和断电。每一步完成后再点下一步</div>
-</header>
-<section class="app">
-<div class="panel viewer">
-<div class="toolbar"><button class="button" id="prev">← 上一步</button><button class="button primary" id="play">▶ 自动播放</button><button class="button" id="next">下一步 →</button><span class="step-count" id="count">第 1 / 8 步</span></div>
-<div class="stage" id="stage" aria-live="polite">
-<div class="world" id="world">
-<div class="part laptop show" data-part="laptop"><div class="body"></div><span class="label3d">电脑</span></div>
-<div class="part board show" data-part="board"><div class="box"><span class="chip"></span><span class="check"></span><small>小狗主板</small></div></div>
-<div class="part driver" data-part="driver"><div class="box"><span class="chip"></span><span class="terminal"></span><small>马达小板</small></div></div>
-<div class="part motor" data-part="motor"><div class="body"></div><div class="plug"></div><span class="label3d">TT 马达</span></div>
-<div class="part remote" data-part="remote"><div class="body"></div><span class="label3d">遥控器</span></div>
-<div class="part battery" data-part="battery"><div class="body"></div><span class="label3d">电源</span></div>
-<div class="part mic" data-part="mic"><div class="body"></div><span class="label3d">小麦克风</span></div>
-<div class="cable usb" data-cable="usb"></div><div class="cable green" data-cable="io47"></div><div class="cable orange" data-cable="io21"></div><div class="cable gray" data-cable="gnd"></div><div class="cable orange" data-cable="vcc"></div><div class="cable orange" data-cable="motor"></div><div class="cable purple" data-cable="micdata"></div><div class="cable usb" data-cable="micclk"></div><div class="cable gray" data-cable="micgnd"></div><div class="cable dashed" data-cable="micvcc"></div>
+<body><main>
+<header><div><h1>小木狗的装配桌</h1><p>主板和线束已经备好。你找零件，大人接线。</p></div><nav aria-label="选择一项活动"><button id="walk" aria-pressed="true">试走路</button><button id="listen" aria-pressed="false">听声音 · 选做</button></nav></header>
+<p class="safety" id="safety"></p>
+<section class="desk">
+<div class="view">
+<div class="row"><strong id="count"></strong><button id="home">回到正面</button></div>
+<div class="scene"><canvas id="model" width="1640" height="900" aria-label="木质机器狗分步装配示意，可横向拖动改变角度"></canvas></div>
+<p class="hint">左右拖动换角度 · 认端口名字，不按图上的位置或颜色猜</p>
+<div class="controls"><button id="prev">← 上一步</button><button id="replay">重看动画</button><button id="play">自动播放</button><button class="primary" id="next">下一步 →</button></div>
 </div>
-<div class="world-note" id="sceneNote">先认识零件，不接电</div>
-</div>
-</div>
-<aside class="panel side"><h2 id="stepTitle">1. 先认识零件</h2><p class="intro" id="stepIntro">把主板、驱动板、马达、电脑、遥控器和电源摆在桌面上</p><div class="steps" id="steps"></div><div class="info"><b>这一刻要做什么</b><span id="action">只摆零件，不通电</span></div><div class="legend"><span><i class="dot usb"></i>电脑线</span><span><i class="dot green"></i>IO47 → INA</span><span><i class="dot orange"></i>IO21 / 电源</span><span><i class="dot gray"></i>GND 地线</span><span><i class="dot purple"></i>麦克风 DATA</span></div></aside>
-</section>
-<section class="after"><article><h2>默认版完成后</h2><ul><li>只用一只 TT 马达做单向点动</li><li>先看波形，再接马达</li><li>遥控器配对后，按住上键才点动</li><li>松手、断线或超时会停</li></ul></article><article><h2>唤醒测试版完成后</h2><ul><li>断开驱动、马达和喇叭</li><li>PDM 组合板和 INMP441 二选一</li><li>说「小白小白」后看 USB 串口提示</li><li>不会播报，也不会启动马达</li></ul></article></section>
-<p class="footer">对应固件：<code>wooden-dog-luxiaoban-cam</code> · 当前版本：<code>53c816b</code> · 3D 视图是教学示意，不代表插口在实物上的物理位置</p>
+<aside><select id="micChoice" aria-label="选择已有的麦克风" hidden><option value="pdm">组合板 · 找 MIC 区</option><option value="i2s">独立麦克风 · INMP441</option></select>
+<div aria-live="polite"><h2 id="title"></h2><p id="intro"></p><div id="pins"></div><p id="action"></p></div>
+<small>点一步，单独看</small><div id="list"></div></aside></section>
+<footer>这是装配示意，不控制实物。孔位、腿的方向和固定件以木架套件图为准。自动播放只供预览，不代替大人的安全检查。
+<nav><a href="wooden-crawler-build.md">现场手册</a><a href="wooden-crawler-wiring-kids.svg">孩子的端口图</a><a href="wooden-crawler-wiring.svg">成人接线图</a><a href="wooden-crawler-wiring.md">逐线核对表</a></nav></footer>
 </main>
 <script>
-const steps=[
- {title:'先认识零件',intro:'把主板、驱动板、马达、电脑、遥控器和电源摆在桌面上',action:'只摆零件，不通电',parts:['laptop','board','driver','motor','remote','battery'],cables:[]},
- {title:'只接电脑',intro:'电脑 USB1 接小狗主板 USB1，先不要接马达',action:'插好 USB，确认能看到串口',parts:['laptop','board'],cables:['usb']},
- {title:'准备固件',intro:'成人用 ESP-IDF 6.0.1 构建默认版并备份主板',action:'确认版本、串口和备份文件，再刷写',parts:['laptop','board'],cables:['usb']},
- {title:'接马达小板的三根线',intro:'主板的 IO47、IO21、GND 分别接马达小板的 INA、INB、GND',action:'先不接马达，先检查两路信号',parts:['board','driver','battery'],cables:['io47','io21','gnd','vcc']},
- {title:'接上 TT 马达',intro:'马达的两针插头接马达小板的两针马达口',action:'架空底盘，先看电机能否安全停下',parts:['board','driver','motor','battery'],cables:['io47','io21','gnd','vcc','motor']},
- {title:'配对遥控器',intro:'按住 BOOT 2–5 秒搜索，再按住 5–9 秒打开 15 秒测试窗口',action:'先发送中立，再短按上键；松手应立即停止',parts:['board','driver','motor','battery','remote'],cables:['io47','io21','gnd','vcc','motor']},
- {title:'另做麦克风测试',intro:'断开马达和驱动，只接一块麦克风。PDM 和 INMP441 二选一',action:'IO42 接 CLK，IO14 接 DATA，GND 接 GND；电源由成人核对',parts:['laptop','board','mic'],cables:['usb','micclk','micdata','micgnd','micvcc']},
- {title:'装入木质机构并验收',intro:'断电固定马达和线缆，架空整机后再做短时点动',action:'记录走路、卡滞、发热、掉压和重启情况',parts:['board','driver','motor','battery','remote'],cables:['io47','io21','gnd','vcc','motor']}
+'use strict';
+const $=id=>document.getElementById(id), canvas=$('model'), ctx=canvas.getContext('2d');
+const colors=['#178366','#cc722b','#55636d','#8b559f','#216d9a'];
+const walkPins=['IO47 — INA','IO21 — INB','GND — GND'];
+const walkSteps=[
+ ['摆好零件','找出木架、主板、马达小板、马达和遥控器。把麦克风收起来。','先关好所有电源。找到马达的两针插头。',[]],
+ ['给两块板连三根线','顺着每条线找两端的名字。线束已经做好，就整束核对，不要拆开。','大人接配套供电线。马达插座先空着。',walkPins],
+ ['不插马达，先试停止','遥控器已配好。大人等连接成功后，按住 BOOT 满 5 秒、不到 9 秒松开。15 秒内按一下左键并松开，再短按 ↑。','大人确认松手、断连和超时会停。未验证就别插马达。',walkPins],
+ ['插好马达，试转一下','全部断电。固定好马达，转轴悬空，两针插头插进马达小板。手离开后由大人通电，重新解锁。','短按 ↑，松手看轴是否停下。每次最多 1 秒。试完断电。',['两针插头 — 马达口']],
+ ['把马达装进木架','按套件图装侧板、腿和连杆。先检查转动是否顺畅，再固定马达、主板和小板。','全程断电。扎好线，不能碰到转轴和腿。',[]],
+ ['架空试，再落地','先架起小狗，让四只脚离地。大人重新解锁，短按 ↑ 再松开。确认停稳、没卡住后，断电移到平地再短试。','看一看：腿动了吗？松手停了吗？试完关掉全部电源。',[]]
 ];
-const positions={
- laptop:[65,160,0],board:[330,170,25],driver:[565,190,15],motor:[770,235,0],remote:[740,65,85],battery:[540,55,-20],mic:[700,390,20]
-};
-const off={laptop:[-20,40,-80],board:[0,0,0],driver:[0,0,0],motor:[0,0,0],remote:[0,0,0],battery:[0,0,0],mic:[0,0,0]};
-function setPart(el,key,on){const p=positions[key],o=on?[0,0,0]:off[key];el.classList.toggle('show',on);el.style.left=`${p[0]+o[0]}px`;el.style.top=`${p[1]+o[1]}px`;el.style.transform=`translate3d(0,0,${p[2]+o[2]}px) rotateZ(${key==='remote'?-14:key==='battery'?12:0}deg)`}
-const cableGeo={usb:[145,195,325,0],io47:[440,214,170,0],io21:[440,248,170,0],gnd:[440,282,170,0],vcc:[645,210,110,0],motor:[700,280,105,0],micclk:[450,390,250,0],micdata:[450,425,250,0],micgnd:[450,460,250,0],micvcc:[650,495,140,0]};
-function setCable(el,key,on,active){const g=cableGeo[key];el.style.left=g[0]+'px';el.style.top=g[1]+'px';el.style.width=g[2]+'px';el.style.transform=`rotate(${g[3]}deg)`;el.classList.toggle('show',on);el.classList.toggle('active',active)}
-const stage=document.querySelector('#stage'),world=document.querySelector('#world'),stepsEl=document.querySelector('#steps'),title=document.querySelector('#stepTitle'),intro=document.querySelector('#stepIntro'),action=document.querySelector('#action'),note=document.querySelector('#sceneNote'),count=document.querySelector('#count');let current=0,timer=null;
-steps.forEach((s,i)=>{const b=document.createElement('button');b.className='step';b.innerHTML=`<span class="num">${i+1}</span><span><strong>${s.title}</strong><small>${s.intro}</small></span>`;b.onclick=()=>show(i);stepsEl.append(b)});
-function show(i){current=Math.max(0,Math.min(steps.length-1,i));const s=steps[current];title.textContent=`${current+1}. ${s.title}`;intro.textContent=s.intro;action.textContent=s.action;count.textContent=`第 ${current+1} / ${steps.length} 步`;note.textContent=s.action;document.querySelectorAll('.step').forEach((b,j)=>b.classList.toggle('active',j===current));document.querySelectorAll('[data-part]').forEach(e=>setPart(e,e.dataset.part,s.parts.includes(e.dataset.part)));document.querySelectorAll('[data-cable]').forEach(e=>setCable(e,e.dataset.cable,s.cables.includes(e.dataset.cable),current===3&&['io47','io21','gnd','vcc'].includes(e.dataset.cable)));world.style.transform=`rotateX(56deg) rotateZ(${current===6?1:-1}deg) translateY(-20px)`}
-function next(){show(current+1)}function prev(){show(current-1)}document.querySelector('#next').onclick=next;document.querySelector('#prev').onclick=prev;document.querySelector('#play').onclick=()=>{if(timer){clearInterval(timer);timer=null;document.querySelector('#play').textContent='▶ 自动播放'}else{document.querySelector('#play').textContent='Ⅱ 暂停';timer=setInterval(()=>{if(current===steps.length-1){clearInterval(timer);timer=null;document.querySelector('#play').textContent='▶ 自动播放'}else next()},4200)}};show(0);
+const modes={pdm:['IO42 — CLK','IO14 — DATA','GND — GND'],i2s:['IO42 — SCK','IO14 — SD','GND — GND 和 L/R','IO41 — WS','3V3 — VDD']};
+function micSteps(){const pdm=$('micChoice').value==='pdm';return [
+ ['单独拿出听声音套件','让大人确认这是已调好的唤醒版，并指出听到声音时提示会出现在哪里。','先断开全部电源，拔掉马达小板、马达和喇叭。没有可见提示就只认口。',[]],
+ ['只接一块麦克风',pdm?'找写着 MIC 的一边。IO41 留空，不接 SPK 那边的口。':'只用独立麦克风。L/R 接地，VDD 接 3V3，不接 5 V。',pdm?'大人核对电源后才接 VCC 和 GND。供电不明就先不接。':'让大人检查每条线的两头，再通电。',modes[$('micChoice').value]],
+ ['说一声「小白小白」','大人核对后通电。先说「小白小白」，再分开说「小白」和「小鸭小鸭」。','只看备好的提示，不等小狗说话或走动。没有提示设备就跳过。结束后断电。',[]]
+]}
+let listening=false, step=0, timer=null, frame=0, start=0, yaw=0, drag=null;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const steps=()=>listening?micSteps():walkSteps;
+// Orthographic projection. The two horizontal axes are x and depth; h is height.
+let tilt=.67, scale=1, cy=250;
+function project(x,z,h){const a=yaw, depth=x*Math.sin(a)+z*Math.cos(a);return [410+scale*(x*Math.cos(a)-z*Math.sin(a)),cy+scale*(depth*Math.sin(tilt)-h*Math.cos(tilt))]}
+function path(points,fill,stroke='#304e404f',width=1.5,close=true){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));if(close)ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke()}}
+function box(x,z,h,w,d,b,color,side='#657c70'){
+ const ring=t=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>project(x+i*w/2,z+j*d/2,t));
+ const p=ring(h),q=ring(h+b),i=yaw<0?3:1,j=(i+1)%4;
+ path([p[i],p[j],q[j],q[i]],side);path([p[2],p[3],q[3],q[2]],side);path(q,color);
+}
+function dot(x,y,r,fill,stroke){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function label(x,y,s,col='#234c3a',size=20){ctx.font=`650 ${size}px system-ui, sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';const w=ctx.measureText(s).width+22;x=Math.min(810-w/2,Math.max(w/2+10,x));y=Math.max(20,Math.min(430,y));ctx.fillStyle='#fffef7f5';ctx.beginPath();ctx.roundRect(x-w/2,y-size/2-6,w,size+12,8);ctx.fill();ctx.fillStyle=col;ctx.fillText(s,x,y+1)}
+function tag(x,z,h,s,col,size){label(...project(x,z,h),s,col,size)}
+const clamp=t=>Math.max(0,Math.min(1,t)), smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
+function wire(a,b,col,t=1,lift=9){t=clamp(t);if(!t)return;const p=[];for(let i=0;i<=30;i++){let v=t*i/30;p.push(project(...a.map((n,j)=>n+(b[j]-n)*v+(j===2?Math.sin(v*Math.PI)*lift:0))))}path(p,null,'#fffdf2',10,false);path(p,null,col,6,false);for(const u of [p[0],p[p.length-1]])dot(...u,5,col,'#fff')}
+function board(x,z,h,type='main'){
+ const mic=type==='mic',main=type==='main',w=152,d=162;
+ box(x,z,h,w,d,12,mic?'#9874b4':main?'#347e63':'#587c96');
+ for(let i=-1;i<=1;i+=2)for(let j=-1;j<=1;j+=2)dot(...project(x+i*66,z+j*71,h+12),4,'#fbe6a8');
+ for(let i=0;i<9;i++)for(let j of [-1,1])box(x+j*54,z+14*i-56,h+12,8,7,5,'#ffe9a5','#967c45');
+ if(mic){dot(...project(x,z,h+18),28,'#d8dce1','#526475');dot(...project(x,z,h+18),6,'#404651')}
+ else{box(x,z-14,h+12,main?74:56,main?79:60,12,main?'#d1ddd7':'#263c45');if(main){box(x-20,z+49,h+12,22,18,7,'#e4b554');box(x+20,z+49,h+12,22,18,7,'#bfc7b7')}else box(x+11,z+51,h+12,50,23,11,'#fff2da')}
+}
+function motor(x,z,h,angle=0){box(x-39,z,h,55,72,44,'#c3cbd0','#79828b');box(x+15,z,h,76,86,52,'#ffce52','#c48626');box(x+65,z,h+16,25,18,16,'#fff7db','#b2a78f');const [u,v]=project(x+20,z+44,h+25);dot(u,v,18,'#fff8d9','#aa762f');path([[u,v],[u+14*Math.cos(angle),v+14*Math.sin(angle)]],null,'#9b521e',5,false)}
+function remote(x,z,h,press){box(x,z,h,74,145,14,'#fbfbf6','#a0aba8');const [u,v]=project(x,z-30,h+15);dot(u,v,26,press?'#eaad45':'#476658');ctx.fillStyle='white';ctx.font='bold 26px sans-serif';ctx.textAlign='center';ctx.fillText('↑',u,v+5);for(const s of [-1,1])dot(...project(x+15*s,z+26,h+15),8,'#758b83')}
+function wood(x,z,h,w,d,b){box(x,z,h,w,d,b,'#f3c88b','#c28a53')}
+function dog(t){const assembly=step===4,drop=assembly?1-smooth(t):0,phase=assembly?0:Math.PI*4*clamp((t-.16)/.46),swing=Math.sin(phase)*19;
+ for(const side of [-1,1]){
+  const z=side*(55+drop*46);
+  if(side===1){wood(0,0,91,310,116,19);wood(95,0,110,41,93,53);wood(163,0,143,136,109,84);wood(235,0,146,58,93,40);wood(265,0,167,21,53,20);wood(126,43,193,39,25,63);dot(...project(193,56,193),8,'#2d3d32');wire([-144,0,103],[-201,0,163],'#ae7138',1,6);motor(-46,7,111+drop*87,phase);box(-109,-15,111+drop*100,65,75,13,'#316f59');box(43,-8,111+drop*122,60,68,12,'#557894')}
+  for(const end of [-1,1]){const x=107*end,k=x+side*end*swing;const a=project(x,z,102),b=project(k,z,23);path([a,b],null,'#97673b',30,false);path([a,b],null,'#e9b06c',24,false);wood(k+8,z,2,56,27,21);dot(...a,7,'#ebd9ae','#684c32')}
+  wire([-107-side*swing*.5,z,68],[107+side*swing*.5,z,68],'#9b6739',1,0)
+ }
+ if(assembly){tag(-107,0,174+drop*90,'主板');tag(52,0,176+drop*103,'马达小板');tag(0,125,9,'线要避开腿和转轴')}
+ else{tag(0,0,258,'先架空，再落地');tag(0,112,0,t<.62?'短按 ↑':'松开，停下')}
+}
+function draw(t){
+ ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,820,450);ctx.lineCap=ctx.lineJoin='round';ctx.textBaseline='middle';
+ const close=!listening&&step>=4;tilt=close?.34:.78;cy=close?335:237;scale=close?1.09:1;
+ for(let x=-420;x<=420;x+=30)for(let z=-300;z<=300;z+=30)dot(...project(x,z,0),1.2,'#4d846927');
+ if(close){dog(t);return}
+ const lift=(delay)=>48*(1-smooth((t-delay)*2.4));
+ if(!listening&&step===0){
+  board(-245,-88,lift(0));board(-5,-88,lift(.09),'driver');motor(233,-88,lift(.18));remote(-245,130,lift(.27),false);wood(35,137,lift(.34),232,84,16);wood(35,137,lift(.34)+16,28,76,12);box(258,136,lift(.44),105,74,28,'#ffda8b','#b48f59');
+  for(const [x,z,s] of [[-245,-210,'小狗主板'],[-5,-210,'马达小板'],[233,-210,'马达'],[-245,15,'遥控器'],[35,40,'木架和连杆'],[258,40,'配套电源']])tag(x,z,0,s);return
+ }
+ const mic=listening,pdm=$('micChoice').value==='pdm',x=mic?211:110,left=mic?-211:-245;
+ board(left,0,mic?lift(0):0);board(x,0,lift(.03),mic?'mic':'driver');
+ tag(left,-142,0,'小狗主板');tag(x,-142,0,mic?(pdm?'麦克风 · MIC':'INMP441'):'马达小板');
+ const pairs=mic?modes[pdm?'pdm':'i2s']:walkPins;
+ if(!mic||step>0)pairs.forEach((s,i)=>{const z=(i-(pairs.length-1)/2)*(pairs.length>3?34:52);const a=[left+76,z,13],b=[x-76,z,13];const f=smooth((t-i*.105)*2.25);wire(a,b,colors[i],f,0);if(f>.18)tag((left+x)/2,z,13,s,colors[i],pairs.length>3?16:18)});
+ if(mic){if(step===0){tag(0,138,0,'只选一块，先断电')}
+  else{tag(0,156,0,pdm?'VCC、GND 接已核对的麦克风电源':'只接 3V3，不接 5 V');if(step===2){tag(0,-216,0,'「小白小白」');for(let i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle='#8b559f';ctx.lineWidth=3;ctx.arc(...project(x+83,0,17),12+18*i+10*t,-.9,.9);ctx.stroke()}}}return}
+ if(step===1){tag(0,166,0,'马达口留空 · 大人核对电源线')}
+ if(step===2){remote(297,0,lift(.08),t>.4&&t<.66);tag(297,-142,0,'遥控器');tag(0,162,0,t>.4&&t<.66?'短按 ↑ · 观察输出':'松手停 · 马达仍不接')}
+ if(step===3){const mx=291+42*(1-smooth(t*2));motor(mx,0,0,Math.PI*4*clamp((t-.54)*3));wire([x+39,52,25],[mx-66,21,12],'#bc7b27',smooth(t*2),0);tag(294,-142,0,'马达');tag(0,162,0,'两针插头接马达口 · 先固定，后试转')}
+}
+function replay(){cancelAnimationFrame(frame);start=performance.now();function paint(now){const t=reduced?1:clamp((now-start)/2800);draw(t);if(t<1)frame=requestAnimationFrame(paint)}paint(start)}
+function pause(){clearInterval(timer);timer=null;$('play').textContent='自动播放'}
+function show(i){const data=steps();step=Math.max(0,Math.min(data.length-1,i));const [title,desc,action,pins]=data[step];
+ $('count').textContent=`${listening?'听声音':'试走路'}　${step+1} / ${data.length}`;$('title').textContent=title;$('intro').textContent=desc;$('action').textContent=action;
+ $('prev').disabled=!step;$('next').disabled=step===data.length-1;
+ $('pins').replaceChildren(...pins.map((p,j)=>{let s=document.createElement('span');s.textContent=p;s.style.borderLeft=`4px solid ${colors[j]}`;return s}));
+ $('pins').hidden=!pins.length;
+ [...$('list').children].forEach((b,j)=>b.setAttribute('aria-current',step===j?'step':'false'));
+ replay()}
+function mode(m){pause();listening=m;document.body.classList.toggle('listen',m);$('walk').setAttribute('aria-pressed',!m);$('listen').setAttribute('aria-pressed',m);$('micChoice').hidden=!m;
+ $('safety').textContent=m?'只用预先调好的听声音套件。先断电，拔掉马达小板、马达和喇叭。':'先断电，再换线。马达卡住、发热或松手不停，请大人立刻关掉全部电源。';
+ $('list').replaceChildren(...steps().map(([title],i)=>{let b=document.createElement('button');const n=document.createElement('b');n.textContent=String(i+1).padStart(2,'0');b.append(n,title);b.onclick=()=>{pause();show(i)};return b}));yaw=0;show(0)}
+$('walk').onclick=()=>mode(false);$('listen').onclick=()=>mode(true);$('micChoice').onchange=()=>mode(true);
+$('prev').onclick=()=>{pause();show(step-1)};$('next').onclick=()=>{pause();show(step+1)};$('replay').onclick=()=>{pause();replay()};$('home').onclick=()=>{yaw=0;replay()};
+$('play').onclick=()=>{if(timer){pause();return}show(step===steps().length-1?0:step);$('play').textContent='暂停播放';timer=setInterval(()=>{if(step===steps().length-1)pause();else show(step+1)},5500)};
+canvas.onpointerdown=e=>{pause();drag=[e.clientX,yaw];canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(!drag)return;yaw=Math.max(-.46,Math.min(.46,drag[1]+(e.clientX-drag[0])/canvas.clientWidth));cancelAnimationFrame(frame);draw(1)};
+canvas.onlostpointercapture=()=>drag=null;mode(false);
 </script>
-</body>
-</html>
+</body></html>
