@@ -2,7 +2,7 @@
 
 独立目标 `wooden-dog-luxiaoban-cam`，不替换 `flashduck-cam`。默认版仅验证单个 TT 直流电机的控制路径：不启动 OV3660、I²S、语音、Wi-Fi、Agent 或鸭子的 BLE 控制服务。没有转向、倒车或舵机指令。外接麦克风后可单独构建下文的本地唤醒测试版。
 
-[完整接线图（SVG）](../../../../docs/lab/wooden-crawler-wiring.svg) · [逐线接线表和首次通电步骤](../../../../docs/lab/wooden-crawler-wiring.md)。图 A 是默认电机版；唤醒测试按图 B 或 C 二选一，并断开驱动、电机和扬声器。
+[完整搭建文档](../../../../docs/lab/wooden-crawler-build.md) · [分步 3D 搭建动画](../../../../docs/lab/wooden-crawler-build.html) · [完整接线图（SVG）](../../../../docs/lab/wooden-crawler-wiring.svg) · [逐线接线表](../../../../docs/lab/wooden-crawler-wiring.md)。图 A 是默认电机版；唤醒测试按图 B 或 C 二选一，并断开驱动、电机和扬声器。
 
 ## 构建
 

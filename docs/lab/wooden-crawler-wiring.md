@@ -2,7 +2,7 @@
 
 更新：2026-12-17。适用于 `53c816b` 的 `wooden-dog-luxiaoban-cam`，板卡为**鹿小班 ESP32-S3 N16R8 CAM（DC-DC 版）**。本页按代码和板卡资料绘制，不代表已接线或已通过实机验收。`H1`、`H2` 是原理图排针编号，不是板子的左右侧；**先核对 PCB 版本及 `IOxx` 丝印，不要凭 USB 接口方向数针**。
 
-- [孩子看的接线图](wooden-crawler-wiring.html) · [大人核对用的完整接线图（SVG，可打印）](wooden-crawler-wiring.svg)
+- [从零搭建到验收](wooden-crawler-build.md) · [分步 3D 搭建动画](wooden-crawler-build.html) · [孩子看的接线图](wooden-crawler-wiring.html) · [大人核对用的完整接线图（SVG，可打印）](wooden-crawler-wiring.svg)
 - [固件构建与遥控操作](../../dsh-service/flashduck-direct/firmware/wooden-dog/README.md) · [板卡资料](https://www.xinlucity.com/?s=resourcedetail/index/id/555.html) · [DC-DC 版板卡原理图](https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf)
 
 ![木质机器狗接线图：电机、PDM 麦克风和备选 I²S 麦克风](wooden-crawler-wiring.svg)
