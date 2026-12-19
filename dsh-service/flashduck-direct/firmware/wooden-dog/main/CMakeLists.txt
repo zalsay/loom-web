@@ -8,7 +8,7 @@ idf_component_register(
     SRCS "dog_main.c" "dog_motor.c"
          "${shared}/direct_ble.c" "${shared}/direct_chromecast_input.c"
     INCLUDE_DIRS "." "${shared}"
-    REQUIRES bt esp_driver_gpio esp_driver_rmt esp_hw_support esp_timer freertos log mbedtls nvs_flash
+    REQUIRES bt esp_driver_gpio esp_driver_rmt esp_hw_support esp_timer freertos log mbedtls nvs_flash audio
     PRIV_REQUIRES ${dog_wake_deps}
 )
 if(dog_wake_enabled)

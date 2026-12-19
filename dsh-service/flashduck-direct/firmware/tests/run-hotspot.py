@@ -98,7 +98,7 @@ def main():
         test_c(root)
         test_provisioning(root)
         test_agent_config(root)
-    for name in ("test-display.py", "test-remote-actions.py", "test-mic-cam.py", "test-voice.py", "test-mode-persistence.py"):
+    for name in ("test-dog-audio-play.py", "test-display.py", "test-remote-actions.py", "test-mic-cam.py", "test-voice.py", "test-mode-persistence.py"):
         subprocess.run([sys.executable, str(FIRMWARE / "tests" / name)], check=True)
     print("PASS: hotspot credentials, voice mode transitions, motion bounds, calibration, LCD and microphone tests")
 

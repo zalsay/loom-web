@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "model_path.h"
+#include "dog_audio.h"
 
 #define WAKE_WORD "小白小白"
 #define WAKE_COMMAND "xiao bai xiao bai"
@@ -154,6 +155,15 @@ typedef int32_t mic_word_t;
 static inline int32_t mic_gain(mic_word_t raw) { return raw / 4096; }
 #endif
 
+static esp_err_t mic_stop(i2s_chan_handle_t *rx)
+{
+    if (!rx || !*rx) return ESP_OK;
+    esp_err_t err = i2s_channel_disable(*rx);
+    esp_err_t del = i2s_del_channel(*rx);
+    *rx = NULL;
+    return err != ESP_OK ? err : del;
+}
+
 static esp_err_t read_pcm(i2s_chan_handle_t rx, int16_t *pcm)
 {
     mic_word_t raw[128 * RX_SLOTS];
@@ -230,7 +240,7 @@ static void wake_task(void *arg)
     err = mic_init(&rx);
     if (err != ESP_OK) goto done;
     mic_enabled = true;
-    ESP_LOGI(TAG, "Listening locally for %s (serial probe only)", WAKE_WORD);
+    ESP_LOGI(TAG, "Listening locally for %s (wake cue on GPIO38)", WAKE_WORD);
 #ifdef DOG_WAKE_DIAGNOSTICS
     levels.end_us = esp_timer_get_time() + 180000000;
 #endif
@@ -256,6 +266,16 @@ static void wake_task(void *arg)
             if (active && now >= next_log && r && r->num > 0 && r->num <= ESP_MN_RESULT_MAX_NUM &&
                 r->command_id[0] == COMMAND_ID && r->prob[0] >= threshold && r->prob[0] <= 1.0f) {
                 ESP_LOGI(TAG, "已唤醒：%s", WAKE_WORD);
+#ifdef DOG_WAKE_CUE
+                const esp_err_t mic_err = mic_stop(&rx);
+                mic_enabled = false;
+                const esp_err_t cue_err = mic_err == ESP_OK ? dog_audio_play_wake() : mic_err;
+                if (cue_err != ESP_OK)
+                    ESP_LOGW(TAG, "Wake cue unavailable: %s", esp_err_to_name(cue_err));
+                err = mic_init(&rx);
+                if (err != ESP_OK) break;
+                mic_enabled = true;
+#endif
                 next_log = now + 2000000;
             }
             mn->clean(model);

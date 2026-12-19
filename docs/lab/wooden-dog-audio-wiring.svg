@@ -127,7 +127,7 @@
   <text class="section" x="96" y="1120">大人上电前的四个检查</text>
   <g>
     <circle cx="122" cy="1182" r="25" fill="#d48b35"/><text class="cardtitle white" x="122" y="1192" text-anchor="middle">1</text>
-    <text class="cardtitle" x="168" y="1179">先确认预装版</text><text class="small" x="168" y="1212">53c816b 的独立唤醒版不播放。只有已验证的音频版才接右侧。</text>
+    <text class="cardtitle" x="168" y="1179">先确认预装版</text><text class="small" x="168" y="1212">53c816b 原始独立唤醒版不播放；本次 PDM 播放补丁会在唤醒后播「我在」。只有已验证的音频版才接右侧。</text>
     <circle cx="122" cy="1290" r="25" fill="#586963"/><text class="cardtitle white" x="122" y="1300" text-anchor="middle">2</text>
     <text class="cardtitle" x="168" y="1287">先确认电源</text><text class="small" x="168" y="1320">VCC 电压不明就不接。电源负极与信号 GND 共地。不能猜电压。</text>
     <circle cx="122" cy="1398" r="25" fill="#bd4c66"/><text class="cardtitle white" x="122" y="1408" text-anchor="middle">3</text>

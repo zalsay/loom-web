@@ -1,9 +1,16 @@
 idf_component_register(SRCS "dog_wake.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES esp_driver_i2s esp_partition esp_timer freertos heap log)
+    PRIV_REQUIRES esp_driver_i2s esp_partition esp_timer freertos heap log
+    REQUIRES audio)
 option(WOODEN_DOG_MIC_PDM "Use LMD2718 MIC CLK/DATA instead of Philips I2S" OFF)
 if(WOODEN_DOG_MIC_PDM)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE DOG_MIC_PDM=1)
+endif()
+if(WOODEN_DOG_WAKE_CUE)
+    if(NOT WOODEN_DOG_MIC_PDM)
+        message(FATAL_ERROR "WOODEN_DOG_WAKE_CUE requires WOODEN_DOG_MIC_PDM=ON; INMP441 uses GPIO41 for WS, which conflicts with the speaker BCLK")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DOG_WAKE_CUE=1)
 endif()
 option(WOODEN_DOG_WAKE_DIAGNOSTICS "Report aggregate microphone levels and MN6 scores for 180s" OFF)
 if(WOODEN_DOG_WAKE_DIAGNOSTICS)

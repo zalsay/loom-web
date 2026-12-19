@@ -1,8 +1,8 @@
 # 木质机器狗：鹿小班 ESP32-S3 CAM
 
-独立目标 `wooden-dog-luxiaoban-cam`，不替换 `flashduck-cam`。默认版仅验证单个 TT 直流电机的控制路径：不启动 OV3660、I²S、语音、Wi-Fi、Agent 或鸭子的 BLE 控制服务。没有转向、倒车或舵机指令。外接麦克风后可单独构建下文的本地唤醒测试版。
+独立目标 `wooden-dog-luxiaoban-cam`，不替换 `flashduck-cam`。默认版仅验证单个 TT 直流电机的控制路径：不启动 OV3660、I²S、语音、Wi-Fi、Agent 或鸭子的 BLE 控制服务。没有转向、倒车或舵机指令。外接麦克风后可构建本地唤醒测试版；PDM 组合板版本还能在唤醒后通过音频板播放内置「我在」提示音。
 
-[完整搭建文档](../../../../docs/lab/wooden-crawler-build.md) · [分步 3D 搭建动画](../../../../docs/lab/wooden-crawler-build.html) · [完整接线图（SVG）](../../../../docs/lab/wooden-crawler-wiring.svg) · [逐线接线表](../../../../docs/lab/wooden-crawler-wiring.md)。图 A 是默认电机版；唤醒测试按图 B 或 C 二选一，并断开驱动、电机和扬声器。
+[完整搭建文档](../../../../docs/lab/wooden-crawler-build.md) · [分步 3D 搭建动画](../../../../docs/lab/wooden-crawler-build.html) · [完整接线图（SVG）](../../../../docs/lab/wooden-crawler-wiring.svg) · [音频版接线图](../../../../docs/lab/wooden-dog-audio-wiring.svg) · [逐线接线表](../../../../docs/lab/wooden-crawler-wiring.md)。图 A 是默认电机版；唤醒测试按图 B 或 C 二选一；完整音频版用专用 D 图，并断开驱动、电机和存储卡。
 
 ## 构建
 
@@ -35,15 +35,26 @@ idf.py -B build -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam build
 
 ### LMD2718＋NS4168 组合板（当前机器狗）
 
-只接组合板 **MIC** 区：CAM `GPIO42`（H2-5）→ `CLK`，`DATA` → CAM `GPIO14`（H1-19），`GND` → CAM `GND`（H2-20）。接 `VCC` 前核对模块额定电压和电源余量；若另用电源，其负极也共地。**SPK** 区的 `LRCLK`、`BCLK`、`SDA` 及扬声器全部断开，`GPIO41` 不用。不能把 `SDA` 当作麦克风数据输出。数据脚必须兼容 3.3 V 逻辑。
+收音-only 版只接组合板 **MIC** 区：CAM `GPIO42`（H2-5）→ `CLK`，`DATA` → CAM `GPIO14`（H1-19），`GND` → CAM `GND`（H2-20）。接 `VCC` 前核对模块额定电压和电源余量；若另用电源，其负极也共地。收音-only 版的 **SPK** 区 `LRCLK`、`BCLK`、`SDA` 及扬声器全部断开，`GPIO41` 不用。启用 `WOODEN_DOG_WAKE_CUE=ON` 的 PDM 音频版，另外接 **SPK** 区：`GPIO41` → `BCLK`、`GPIO1` → `LRCLK/WS`、`GPIO38` → `SDA/DIN`，喇叭两线接配套 `SPK+ / SPK−`，不接系统 GND。不能把 `SDA` 当作麦克风数据输出，所有电压和数据脚必须兼容 3.3 V 逻辑。
 
 ```sh
 idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
     -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam -D WOODEN_DOG_WAKE=ON \
-    -D WOODEN_DOG_MIC_PDM=ON -D WOODEN_DOG_WAKE_DIAGNOSTICS=ON build
+    -D WOODEN_DOG_MIC_PDM=ON -D WOODEN_DOG_WAKE_CUE=ON \
+    -D WOODEN_DOG_WAKE_DIAGNOSTICS=ON build
 ```
 
-由 I2S0 产生 PDM 时钟，硬件转换为 16 kHz PCM16。诊断版读取同一数据线上的两个时隙，不代表有两个麦克风。电平非零不代表识别成功，需查看 `已唤醒：小白小白` 事件。测试误触发时单独说对照词，避免将混合测试的事件数当成命中率。
+唤醒版现在会在识别到「小白小白」后暂停 PDM 收音，在 I2S1 上播放预置的「我在」PCM，然后重新打开收音。音频输出固定为 `BCLK=GPIO41`、`WS=GPIO1`、`DOUT=GPIO38`，使用音频板的播放输入和配套喇叭输出；播放失败会记录日志，唤醒任务仍会尝试恢复收音。默认提示音来自仓库已有的 `direct_prompt_wo_zai.inc`。
+
+若使用 INMP441，`GPIO41` 已经是麦克风 `WS`，会与喇叭 `BCLK` 冲突。因此 INMP441 构建必须显式关闭提示音：
+
+```sh
+-D WOODEN_DOG_WAKE_CUE=OFF
+```
+
+它仍然可以做纯收音唤醒，但不会驱动这套喇叭播放。
+
+由 I2S0 产生 PDM 时钟，硬件转换为 16 kHz PCM16。诊断版读取同一数据线上的两个时隙，不代表有两个麦克风。电平非零不代表识别成功，需查看 `已唤醒：小白小白` 事件和「我在」是否播放。测试误触发时单独说对照词，避免将混合测试的事件数当成命中率。
 
 ### 独立 INMP441（可选，标准 I²S）
 
@@ -60,7 +71,8 @@ idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
 ```sh
 idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
     -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam -D WOODEN_DOG_WAKE=ON \
-    -D WOODEN_DOG_MIC_PDM=OFF -D WOODEN_DOG_WAKE_DIAGNOSTICS=OFF build
+    -D WOODEN_DOG_MIC_PDM=OFF -D WOODEN_DOG_WAKE_CUE=OFF \
+    -D WOODEN_DOG_WAKE_DIAGNOSTICS=OFF build
 ```
 
 ### 识别行为与验收
