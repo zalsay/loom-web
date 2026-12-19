@@ -77,7 +77,7 @@ idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
 
 ### 识别行为与验收
 
-始终使用独立构建目录和 `sdkconfig`。本版用 ESP-SR 2.6.2 的中文 MultiNet6 识别单一短语 `xiao bai xiao bai`，不是为该词训练的 WakeNet 模型。识别后只在 USB 串口输出 `已唤醒：小白小白`，不落盘、不上传、不播报，也不会使能电机；遥控路径不变。
+始终使用独立构建目录和 `sdkconfig`。本版用 ESP-SR 2.6.2 的中文 MultiNet6 识别单一短语 `xiao bai xiao bai`，不是为该词训练的 WakeNet 模型。`WOODEN_DOG_WAKE_CUE=OFF` 时只在 USB 串口输出 `已唤醒：小白小白`，不落盘、不上传、不播报，也不会使能电机；启用 PDM 播放版时会额外暂停收音并播放「我在」，随后恢复监听；遥控路径不变。
 
 如需排查未唤醒，显式设 `WOODEN_DOG_WAKE_DIAGNOSTICS=ON`。每次启动后的前 180 秒，串口额外显示左右时隙约每秒的平均绝对电平、峰值、左声道削波计数及候选分数，不输出音频样本。只将左声道送入识别器；右声道浮空可能有杂波。分数不是概率百分比，候选也不等于唤醒。恢复普通版时显式设回 `OFF` 并重建。
 
