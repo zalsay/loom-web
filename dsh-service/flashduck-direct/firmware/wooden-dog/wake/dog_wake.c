@@ -17,7 +17,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "model_path.h"
+#ifdef DOG_WAKE_CUE
 #include "dog_audio.h"
+#include "driver/usb_serial_jtag.h"
+#endif
 
 #define WAKE_WORD "小白小白"
 #define WAKE_COMMAND "xiao bai xiao bai"
@@ -155,14 +158,40 @@ typedef int32_t mic_word_t;
 static inline int32_t mic_gain(mic_word_t raw) { return raw / 4096; }
 #endif
 
+#ifdef DOG_WAKE_CUE
+/* Only the wake task owns the mic and speaker. Poll once per audio frame;
+ * a missing host or an incomplete line must never block recognition. */
+static bool usb_cue_requested(void)
+{
+    static char line[6];
+    static size_t used;
+    uint8_t bytes[64];
+    int n = usb_serial_jtag_read_bytes(bytes, sizeof(bytes), 0);
+    bool cue = false;
+    for (int i = 0; i < n; ++i) {
+        if (bytes[i] == '\r' || bytes[i] == '\n') {
+            if ((used == 3 && !memcmp(line, "cue", 3)) ||
+                (used == 6 && !memcmp(line, "wo zai", 6))) cue = true;
+            used = 0;
+        } else if (used < sizeof(line)) {
+            line[used++] = bytes[i];
+        } else {
+            used = sizeof(line) + 1; /* discard overlong lines up to EOL */
+        }
+    }
+    return cue;
+}
+
 static esp_err_t mic_stop(i2s_chan_handle_t *rx)
 {
     if (!rx || !*rx) return ESP_OK;
     esp_err_t err = i2s_channel_disable(*rx);
-    esp_err_t del = i2s_del_channel(*rx);
-    *rx = NULL;
-    return err != ESP_OK ? err : del;
+    if (err != ESP_OK) return err;
+    err = i2s_del_channel(*rx);
+    if (err == ESP_OK) *rx = NULL;
+    return err;
 }
+#endif
 
 static esp_err_t read_pcm(i2s_chan_handle_t rx, int16_t *pcm)
 {
@@ -240,7 +269,16 @@ static void wake_task(void *arg)
     err = mic_init(&rx);
     if (err != ESP_OK) goto done;
     mic_enabled = true;
+#ifdef DOG_WAKE_CUE
+    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 256, .tx_buffer_size = 1024};
+    const bool usb_ready = usb_serial_jtag_is_driver_installed() ||
+                           usb_serial_jtag_driver_install(&usb) == ESP_OK;
+    if (usb_ready) ESP_LOGI(TAG, "USB cue ready: type cue then Enter");
+    else ESP_LOGW(TAG, "USB cue unavailable; voice trigger still enabled");
     ESP_LOGI(TAG, "Listening locally for %s (wake cue on GPIO38)", WAKE_WORD);
+#else
+    ESP_LOGI(TAG, "Listening locally for %s (serial probe only)", WAKE_WORD);
+#endif
 #ifdef DOG_WAKE_DIAGNOSTICS
     levels.end_us = esp_timer_get_time() + 180000000;
 #endif
@@ -254,6 +292,18 @@ static void wake_task(void *arg)
             continue;
         }
         failures = 0;
+#ifdef DOG_WAKE_CUE
+        const bool usb_request = usb_ready && usb_cue_requested();
+        bool play = false;
+        if (usb_request) {
+            if (esp_timer_get_time() < next_log) {
+                ESP_LOGW(TAG, "USB cue: busy");
+                continue;
+            }
+            ESP_LOGI(TAG, "USB cue accepted");
+            play = true;
+        }
+#endif
         const bool active = filter_frame(pcm);
         const esp_mn_state_t state = mn->detect(model, pcm);
         if (state == ESP_MN_STATE_DETECTED) {
@@ -267,14 +317,7 @@ static void wake_task(void *arg)
                 r->command_id[0] == COMMAND_ID && r->prob[0] >= threshold && r->prob[0] <= 1.0f) {
                 ESP_LOGI(TAG, "已唤醒：%s", WAKE_WORD);
 #ifdef DOG_WAKE_CUE
-                const esp_err_t mic_err = mic_stop(&rx);
-                mic_enabled = false;
-                const esp_err_t cue_err = mic_err == ESP_OK ? dog_audio_play_wake() : mic_err;
-                if (cue_err != ESP_OK)
-                    ESP_LOGW(TAG, "Wake cue unavailable: %s", esp_err_to_name(cue_err));
-                err = mic_init(&rx);
-                if (err != ESP_OK) break;
-                mic_enabled = true;
+                play = true;
 #endif
                 next_log = now + 2000000;
             }
@@ -282,6 +325,24 @@ static void wake_task(void *arg)
         } else if (state == ESP_MN_STATE_TIMEOUT) {
             mn->clean(model);
         }
+#ifdef DOG_WAKE_CUE
+        if (play) {
+            mn->clean(model);
+            stage = "pause microphone";
+            err = mic_stop(&rx);
+            if (err != ESP_OK) break;
+            mic_enabled = false;
+            const esp_err_t cue_err = dog_audio_play_wake();
+            if (cue_err != ESP_OK) ESP_LOGW(TAG, "Wake cue unavailable: %s", esp_err_to_name(cue_err));
+            stage = "resume microphone";
+            err = mic_init(&rx);
+            if (err != ESP_OK) break;
+            mic_enabled = true;
+            if (usb_request) ESP_LOGI(TAG, "USB cue: %s; mic resumed", esp_err_to_name(cue_err));
+            next_log = esp_timer_get_time() + 1500000;
+            stage = "I2S microphone";
+        }
+#endif
         /* Yield even if buffered DMA reads stop blocking under CPU load. */
         vTaskDelay(1);
     }

@@ -1,6 +1,6 @@
 idf_component_register(SRCS "dog_wake.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES esp_driver_i2s esp_partition esp_timer freertos heap log
+    PRIV_REQUIRES esp_driver_usb_serial_jtag esp_driver_i2s esp_partition esp_timer freertos heap log
     REQUIRES audio)
 option(WOODEN_DOG_MIC_PDM "Use LMD2718 MIC CLK/DATA instead of Philips I2S" OFF)
 if(WOODEN_DOG_MIC_PDM)
