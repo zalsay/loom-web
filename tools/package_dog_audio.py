@@ -22,9 +22,9 @@ def video(out):
         ('认清这套零件', '先断电。只有预装了收音和播放功能的套件才接喇叭。'),
         ('安装两块板和喇叭', '板下垫绝缘柱，露出收音孔。只固定喇叭外圈。'),
         ('收音线  /  MIC', 'IO42 — CLK      IO14 — DATA      GND — GND'),
-        ('播放线  /  SPK', 'IO41 — BCLK     IO1 — LRCLK     IO38 — SDA（先确认是音频输入）'),
-        ('接电源线与喇叭插头', '保持断电，核对 VCC 和 GND。喇叭接 SPK+ 和 SPK−，两线都不接地。'),
-        ('请大人检查后通电', '低音量试播，停播再试收音。啸叫、发热或重启就断电。'),
+        ('播放线  /  SPK', 'IO41 — BCLK     IO1 — LRCLK     GPIO38 — SDA（必接）'),
+        ('接电源线与喇叭插头', '断电。S3 的 5V 接 VCC，GND 接 GND。喇叭插白色两针口，两线都不接地。'),
+        ('请大人检查后通电', '说「小白小白」，听有没有回答「我在」。啸叫、发热或重启就断电。'),
     ]
     header = '''[Script Info]
 ScriptType: v4.00+
@@ -45,8 +45,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         header += f'Dialogue: 0,{start},{end},Body,,0,0,0,,{body}\n'
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / 'steps.ass').write_text(header,encoding='utf-8')
-        subprocess.run(['ffmpeg','-nostdin','-y','-loglevel','error','-i',str(LAB/f'{NAME}.mp4'),
-                        '-vf','pad=960:648:0:0:0x183d35,ass=steps.ass','-c:v','libx264','-crf','16',
+        subprocess.run(['ffmpeg','-nostdin','-y','-loglevel','error','-threads','2','-filter_threads','2','-i',str(LAB/f'{NAME}.mp4'),
+                        '-vf','pad=960:648:0:0:0x183d35,ass=steps.ass','-c:v','libx264','-threads','2','-crf','16',
                         '-pix_fmt','yuv420p','-movflags','+faststart',str(out/'小木狗-音频版安装.mp4')],cwd=tmp,check=True)
 
 

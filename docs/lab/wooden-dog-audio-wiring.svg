@@ -1,144 +1,114 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1660" viewBox="0 0 1400 1660" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">小木狗音频接线图：收音与播放分开核对</title>
-  <desc id="desc">左侧是当前 LMD2718 加 NS4168 的收音接法：组合板 MIC DATA 接主板 IO14，主板 IO42 接 MIC CLK，双方 GND 共地，VCC 电压不能猜。右侧是只有预装专用音频版才使用的播放接法：主板 IO41 接 BCLK，IO1 接 LRCLK 或 WS，IO38 DOUT 接组合板 SPK SDA，喇叭两线接 SPK 正负输出而不接地。53c816b 的独立唤醒版不播放；运动组件必须断开。</desc>
-  <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #20352e; }
-    .title { font-size: 48px; font-weight: 800; letter-spacing: 1px; }
-    .subtitle { font-size: 22px; fill: #52685e; }
-    .section { font-size: 30px; font-weight: 800; }
-    .cardtitle { font-size: 24px; font-weight: 760; }
-    .body { font-size: 21px; }
-    .small { font-size: 17px; fill: #536960; }
-    .port { font-size: 20px; font-weight: 780; }
-    .tiny { font-size: 15px; fill: #566a60; }
-    .white { fill: #fff; }
-    .panel { fill: #fff; stroke: #c4d4c7; stroke-width: 2; }
-    .softgreen { fill: #edf7eb; }
-    .softpurple { fill: #f4edfb; }
-    .softorange { fill: #fff2dd; }
-    .softgray { fill: #f1f4f1; }
-    .board { fill: #347e63; stroke: #203e34; stroke-width: 3; }
-    .portbox { fill: #fffef7; stroke: #8fae9c; stroke-width: 2; }
-    .portbox.warn { stroke: #d18b35; }
-    .line { fill: none; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-    .blue { stroke: #197a94; }
-    .violet { stroke: #7650a3; }
-    .ground { stroke: #586963; }
-    .power { stroke: #c46b2f; }
-    .speaker { stroke: #bd4c66; }
-    .dashed { stroke-dasharray: 13 9; }
-    .arrowblue { marker-end: url(#arrowBlue); }
-    .arrowviolet { marker-end: url(#arrowViolet); }
-    .arrowground { marker-end: url(#arrowGround); }
-    .arrowpower { marker-end: url(#arrowPower); }
-    .arrowspeaker { marker-end: url(#arrowSpeaker); }
-  </style>
-  <defs>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#197a94"/></marker>
-    <marker id="arrowViolet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#7650a3"/></marker>
-    <marker id="arrowGround" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#586963"/></marker>
-    <marker id="arrowPower" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c46b2f"/></marker>
-    <marker id="arrowSpeaker" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#bd4c66"/></marker>
-  </defs>
-
-  <rect width="1400" height="1660" fill="#f4f7f1"/>
-  <rect x="66" y="52" width="70" height="7" rx="3" fill="#2c7859"/>
-  <text class="title" x="66" y="126">小木狗的音频接线图</text>
-  <text class="subtitle" x="68" y="166">孩子找同名的字 · 大人核对电压、预装版本和断电状态</text>
-  <rect class="softorange" x="66" y="194" width="1268" height="92" rx="16"/>
-  <text class="body" x="92" y="230" font-weight="800">先看版本：</text>
-  <text class="body" x="220" y="230">预装收音和播放的套件，两边都接。仅唤醒的套件，只接左边。</text>
-  <text class="small" x="92" y="265">整套先断电，马达和驱动板不接。确认是 LMD2718 + NS4168 组合板，再核对下面的名字。</text>
-
-  <!-- LEFT: current receive -->
-  <rect class="panel softgreen" x="66" y="324" width="618" height="710" rx="24"/>
-  <rect x="94" y="352" width="44" height="42" rx="11" fill="#2c7859"/>
-  <text class="cardtitle white" x="116" y="382" text-anchor="middle">1</text>
-  <text class="section" x="158" y="385">收音 · 小狗的耳朵</text>
-  <text class="small" x="98" y="424">先找组合板写着 MIC 的一边</text>
-  <rect class="board" x="106" y="490" width="230" height="210" rx="16"/>
-  <rect x="116" y="496" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <rect x="116" y="560" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <rect x="116" y="624" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <text class="port" x="221" y="470" text-anchor="middle">小狗主板</text>
-  <text class="tiny white" x="221" y="680" text-anchor="middle">按板上的名字找</text>
-  <rect class="portbox" x="354" y="490" width="272" height="210" rx="16"/>
-  <text class="port" x="523" y="470" text-anchor="middle">组合板 MIC 区</text>
-  <text class="tiny" x="523" y="680" text-anchor="middle">不要找成 SPK</text>
-
-  <text class="port" x="126" y="516" fill="#197a94">IO42 · H2-5</text>
-  <text class="port" x="126" y="580" fill="#7650a3">IO14 · H1-19</text>
-  <text class="port" x="126" y="644" fill="#586963">GND · H2-20</text>
-  <text class="port" x="382" y="516" fill="#197a94">MIC CLK</text>
-  <text class="port" x="382" y="580" fill="#7650a3">MIC DATA</text>
-  <text class="port" x="382" y="644" fill="#586963">MIC GND</text>
-  <path class="line blue arrowblue" d="M336 508H354"/>
-  <path class="line violet arrowviolet" d="M354 572H336"/>
-  <path class="line ground" d="M336 636H354"/>
-
-  <rect class="softorange" x="96" y="746" width="558" height="102" rx="13"/>
-  <text class="body" x="116" y="782" font-weight="800">VCC 电源：不能猜</text>
-  <text class="small" x="116" y="817">先核对电压和 3.3 V 信号兼容性。电源负极接 GND。</text>
-  <path class="line power dashed" d="M420 720V746"/>
-  <text class="tiny" x="430" y="737" fill="#c46b2f">匹配电源 → VCC</text>
-  <rect class="softgray" x="96" y="878" width="558" height="116" rx="13"/>
-  <text class="body" x="116" y="914" font-weight="800">只做唤醒时</text>
-  <text class="small" x="116" y="949">GPIO41 不接。SPK 区的 BCLK、LRCLK、SDA 和喇叭不接。</text>
-  <text class="small" x="116" y="976">不要把 SPK SDA 当成 MIC DATA。</text>
-
-  <!-- RIGHT playback -->
-  <rect class="panel softpurple" x="716" y="324" width="618" height="710" rx="24"/>
-  <rect x="744" y="352" width="44" height="42" rx="11" fill="#7650a3"/>
-  <text class="cardtitle white" x="766" y="382" text-anchor="middle">2</text>
-  <text class="section" x="808" y="385">播放 · 小狗的喇叭</text>
-  <text class="small" x="748" y="424">只有预先确认过播放功能，才接这三根线</text>
-
-  <rect class="board" x="756" y="490" width="230" height="210" rx="16"/>
-  <rect x="766" y="496" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <rect x="766" y="560" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <rect x="766" y="624" width="210" height="34" rx="6" fill="#fffef7" opacity=".92"/>
-  <text class="port" x="871" y="470" text-anchor="middle">小狗主板</text>
-  <rect class="portbox" x="1004" y="490" width="302" height="210" rx="16"/>
-  <text class="port" x="1174" y="470" text-anchor="middle">NS4168 的 SPK 区</text>
-  <text class="tiny" x="1154" y="680" text-anchor="middle">SDA 必须是音频输入</text>
-
-  <text class="port" x="776" y="516" fill="#197a94">IO41 · H2-6</text>
-  <text class="port" x="776" y="580" fill="#7650a3">IO1 · H2-3</text>
-  <text class="port" x="776" y="644" fill="#7650a3">IO38 · H2-9</text>
-  <text class="port" x="1030" y="516" fill="#197a94">BCLK</text>
-  <text class="port" x="1030" y="580" fill="#7650a3">LRCLK / WS</text>
-  <text class="port" x="1030" y="644" fill="#7650a3">SDA / DIN</text>
-  <path class="line blue arrowblue" d="M986 508H1004"/>
-  <path class="line violet arrowviolet" d="M986 572H1004"/>
-  <path class="line violet arrowviolet" d="M986 636H1004"/>
-
-  <rect class="softorange" x="746" y="746" width="558" height="102" rx="13"/>
-  <text class="body" x="766" y="782" font-weight="800">喇叭只接配套两针输出</text>
-  <text class="small" x="766" y="817">喇叭两线接 SPK+ 和 SPK−，任何一根都不接 GND。</text>
-  <path class="line speaker arrowspeaker" d="M1116 700V746"/>
-  <text class="tiny" x="1126" y="730" fill="#bd4c66">SPK+ / SPK−</text>
-  <rect class="softgray" x="746" y="878" width="558" height="116" rx="13"/>
-  <text class="body" x="766" y="914" font-weight="800">留空存储卡槽</text>
-  <text class="small" x="766" y="949">IO38 不接其他设备。大人先确认 SDA 是音频输入。</text>
-  <text class="small" x="766" y="976">IO1 是数字 1，不是 IO14。</text>
-
-  <!-- bottom checks -->
-  <rect class="panel" x="66" y="1070" width="1268" height="480" rx="24"/>
-  <text class="section" x="96" y="1120">大人上电前的四个检查</text>
-  <g>
-    <circle cx="122" cy="1182" r="25" fill="#d48b35"/><text class="cardtitle white" x="122" y="1192" text-anchor="middle">1</text>
-    <text class="cardtitle" x="168" y="1179">先确认预装版</text><text class="small" x="168" y="1212">53c816b 原始独立唤醒版不播放；本次 PDM 播放补丁会在唤醒后播「我在」。只有已验证的音频版才接右侧。</text>
-    <circle cx="122" cy="1290" r="25" fill="#586963"/><text class="cardtitle white" x="122" y="1300" text-anchor="middle">2</text>
-    <text class="cardtitle" x="168" y="1287">先确认电源</text><text class="small" x="168" y="1320">VCC 电压不明就不接。电源负极与信号 GND 共地。不能猜电压。</text>
-    <circle cx="122" cy="1398" r="25" fill="#bd4c66"/><text class="cardtitle white" x="122" y="1408" text-anchor="middle">3</text>
-    <text class="cardtitle" x="168" y="1395">喇叭不要接地</text><text class="small" x="168" y="1428">喇叭两线接板上配套 SPK+ / SPK−，按实物确认，不接系统 GND。</text>
-    <circle cx="824" cy="1182" r="25" fill="#2c7859"/><text class="cardtitle white" x="824" y="1192" text-anchor="middle">4</text>
-    <text class="cardtitle" x="870" y="1179">运动组件要隔离</text><text class="small" x="870" y="1212">断开马达小板和马达。</text><text class="small" x="870" y="1240">音频线单独核对，不要让马达线混进来。</text>
-    <path class="line ground arrowground" d="M824 1250V1292"/>
-    <text class="cardtitle" x="870" y="1287">孩子找同名的字</text><text class="small" x="870" y="1320">先断电，认名字，不按线色猜。</text>
-    <rect class="softorange" x="802" y="1360" width="458" height="120" rx="14"/>
-    <text class="body" x="826" y="1400" font-weight="800">不确定就停在这里</text>
-    <text class="small" x="826" y="1435">版本、供电或接口不明，先请大人核对。</text>
-  </g>
-  <text class="tiny" x="66" y="1608">图纸用途：预装固件和线束后的现场核对 · 2026-12-19 · 平面示意不代表实物插口位置</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="1280" viewBox="0 0 1200 1280" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<title id="title">小木狗 · 鹿小班音频板七线接线图</title>
+<desc id="desc">音频板正面朝上，白色插座在右。左侧自上而下：LRCLK 接 GPIO1，BCLK 接 GPIO41，SDA 接 GPIO38，DATA 接 GPIO14，CLK 接 GPIO42，VCC 接 S3 的 5V，GND 接 GND。喇叭接白色两针插座。</desc>
+<style>
+ text{font-family:"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;fill:#19372f;font-size:24px}
+ .bold{font-weight:720}.title{font-size:50px;font-weight:800}.pin{font-size:32px;font-weight:760}.small{font-size:20px}.meta{font-size:18px;font-weight:650;letter-spacing:1px}.white{fill:#fff}.muted{fill:#476159}.center{text-anchor:middle}
+</style>
+<defs>
+ <linearGradient id="pcb" x2="1" y2="1"><stop stop-color="#273342"/><stop offset="1" stop-color="#111a24"/></linearGradient>
+ <linearGradient id="silver" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#a3aeb4"/><stop offset="1" stop-color="#e6e9ec"/></linearGradient>
+ <g id="pad"><circle r="20" fill="#657283"/><circle r="16" fill="url(#silver)"/><circle r="9" fill="#13212b"/></g>
+ <g id="cap"><rect width="50" height="20" rx="3" fill="url(#silver)"/><rect x="9" width="32" height="20" rx="2" fill="#c6a77b"/></g>
+</defs>
+<rect width="1200" height="1280" fill="#f6f6ef"/>
+<text class="meta muted" x="54" y="56">AILAB　/　木质机器狗　　音频版 D</text>
+<text class="title" x="52" y="128">小木狗的音频接线图</text>
+<rect x="823" y="76" width="325" height="60" rx="30" fill="#d8ecdc"/>
+<text class="bold center" x="985" y="115">本机试听已听到「我在」</text>
+<text class="muted" x="54" y="179">鹿小班 ESP32-S3 CAM（DC-DC 版）＋ LMD2718 / NS4168 组合板</text>
+<rect x="50" y="208" width="1100" height="73" rx="14" fill="#ffedca"/>
+<text class="bold" x="74" y="254">先断电。让音频板上的字朝向你，白色插座在右边，从上往下数 7 个口。</text>
+<text class="bold" x="74" y="338">S3 主板</text><text class="small muted" x="208" y="338">按名字找，不按顺序数</text>
+<text class="bold" x="632" y="338">音频板正面</text><text class="small muted" x="815" y="338">按实物顺序排列</text>
+<rect x="609" y="367" width="486" height="588" rx="25" fill="url(#pcb)" stroke="#121c20" stroke-width="4"/>
+<path d="M611 613 H800 M611 773 H800" stroke="#b4bec5" stroke-width="2"/>
+<text class="white meta" x="689" y="393">SPK</text><text class="white meta" x="689" y="633">MIC</text><text class="white meta" x="689" y="794">PWR</text>
+<rect x="986" y="403" width="74" height="55" rx="8" fill="url(#silver)"/><circle cx="1041" cy="430" r="7" fill="#1e252c"/>
+<use xlink:href="#cap" x="829" y="407"/><use xlink:href="#cap" x="905" y="407"/>
+<rect x="841" y="480" width="137" height="110" rx="7" fill="#0c131c" stroke="#576069" stroke-width="2"/>
+<text class="white meta center" x="910" y="542">NS4168</text>
+<path d="M815 495h26m-26 26h26m-26 26h26m-26 26h26 M978 495h26m-26 26h26m-26 26h26m-26 26h26" stroke="#bdc6c7" stroke-width="11"/>
+<use xlink:href="#cap" x="832" y="661"/><use xlink:href="#cap" x="894" y="661"/>
+<rect x="975" y="722" width="128" height="179" rx="12" fill="#fff6df" stroke="#bcb8a2" stroke-width="3"/>
+<rect x="1017" y="739" width="83" height="144" rx="5" fill="#efe1c6"/><path d="M1047 774h51m-51 72h51" stroke="#908b7c" stroke-width="12"/>
+<text class="white small center" x="992" y="679">喇叭</text><path d="M996 690v30" stroke="#ffe7c0" stroke-width="3"/>
+<rect x="849" y="805" width="72" height="55" rx="4" fill="#090e14" stroke="#424d56"/><path d="M862 805v-22m46 22v-22m-23 77v23" stroke="#b9c4cb" stroke-width="10"/>
+<g id="pin-1" aria-label="LRCLK 接 GPIO1">
+ <rect x="54" y="382" width="310" height="64" rx="13" fill="#ffffff" stroke="#74469a" stroke-width="2"/>
+ <text class="pin" x="75" y="425" style="fill:#74469a">GPIO1</text><text class="small" x="259" y="421" style="fill:#74469a">H2-3</text>
+ <path d="M364 414H637" stroke="#74469a" stroke-width="5"/>
+ <rect x="425" y="394" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="421" style="fill:#74469a">播放</text>
+ <circle cx="574" cy="414" r="18" fill="#74469a"/><text class="small white center bold" x="574" y="421">1</text>
+ <use xlink:href="#pad" x="650" y="414"/>
+ <text class="pin" x="688" y="426" style="fill:#fff">LRCLK</text>
+</g>
+<g id="pin-2" aria-label="BCLK 接 GPIO41">
+ <rect x="54" y="462" width="310" height="64" rx="13" fill="#ffffff" stroke="#74469a" stroke-width="2"/>
+ <text class="pin" x="75" y="505" style="fill:#74469a">GPIO41</text><text class="small" x="259" y="501" style="fill:#74469a">H2-6</text>
+ <path d="M364 494H637" stroke="#74469a" stroke-width="5"/>
+ <rect x="425" y="474" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="501" style="fill:#74469a">播放</text>
+ <circle cx="574" cy="494" r="18" fill="#74469a"/><text class="small white center bold" x="574" y="501">2</text>
+ <use xlink:href="#pad" x="650" y="494"/>
+ <text class="pin" x="688" y="506" style="fill:#fff">BCLK</text>
+</g>
+<g id="pin-3" aria-label="SDA 接 GPIO38">
+ <rect x="54" y="542" width="310" height="64" rx="13" fill="#74469a" stroke="#74469a" stroke-width="2"/>
+ <text class="pin" x="75" y="585" style="fill:white">GPIO38</text><text class="small" x="259" y="581" style="fill:white">H2-9</text>
+ <path d="M364 574H637" stroke="#74469a" stroke-width="8"/>
+ <rect x="425" y="554" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="581" style="fill:#74469a">播放数据</text>
+ <circle cx="574" cy="574" r="18" fill="#74469a"/><text class="small white center bold" x="574" y="581">3</text>
+ <use xlink:href="#pad" x="650" y="574"/>
+ <text class="pin" x="688" y="586" style="fill:#ffe18a">SDA</text>
+</g>
+<g id="pin-4" aria-label="DATA 接 GPIO14">
+ <rect x="54" y="622" width="310" height="64" rx="13" fill="#ffffff" stroke="#137669" stroke-width="2"/>
+ <text class="pin" x="75" y="665" style="fill:#137669">GPIO14</text><text class="small" x="259" y="661" style="fill:#137669">H1-19</text>
+ <path d="M364 654H637" stroke="#137669" stroke-width="5"/>
+ <rect x="425" y="634" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="661" style="fill:#137669">收音数据</text>
+ <circle cx="574" cy="654" r="18" fill="#137669"/><text class="small white center bold" x="574" y="661">4</text>
+ <use xlink:href="#pad" x="650" y="654"/>
+ <text class="pin" x="688" y="666" style="fill:#fff">DATA</text>
+</g>
+<g id="pin-5" aria-label="CLK 接 GPIO42">
+ <rect x="54" y="702" width="310" height="64" rx="13" fill="#ffffff" stroke="#137669" stroke-width="2"/>
+ <text class="pin" x="75" y="745" style="fill:#137669">GPIO42</text><text class="small" x="259" y="741" style="fill:#137669">H2-5</text>
+ <path d="M364 734H637" stroke="#137669" stroke-width="5"/>
+ <rect x="425" y="714" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="741" style="fill:#137669">收音</text>
+ <circle cx="574" cy="734" r="18" fill="#137669"/><text class="small white center bold" x="574" y="741">5</text>
+ <use xlink:href="#pad" x="650" y="734"/>
+ <text class="pin" x="688" y="746" style="fill:#fff">CLK</text>
+</g>
+<g id="pin-6" aria-label="VCC 接 5V">
+ <rect x="54" y="782" width="310" height="64" rx="13" fill="#ac471d" stroke="#ac471d" stroke-width="2"/>
+ <text class="pin" x="75" y="825" style="fill:white">5V</text><text class="small" x="259" y="821" style="fill:white">H1-20</text>
+ <path d="M364 814H637" stroke="#ac471d" stroke-width="8"/>
+ <rect x="425" y="794" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="821" style="fill:#ac471d">供电</text>
+ <circle cx="574" cy="814" r="18" fill="#ac471d"/><text class="small white center bold" x="574" y="821">6</text>
+ <use xlink:href="#pad" x="650" y="814"/>
+ <text class="pin" x="688" y="826" style="fill:#ffe18a">VCC</text>
+</g>
+<g id="pin-7" aria-label="GND 接 GND">
+ <rect x="54" y="862" width="310" height="64" rx="13" fill="#ffffff" stroke="#475b67" stroke-width="2"/>
+ <text class="pin" x="75" y="905" style="fill:#475b67">GND</text><text class="small" x="259" y="901" style="fill:#475b67">H2-20</text>
+ <path d="M364 894H637" stroke="#475b67" stroke-width="5"/>
+ <rect x="425" y="874" width="111" height="40" rx="18" fill="#f6f6ef"/>
+ <text class="small center bold" x="480" y="901" style="fill:#475b67">共地</text>
+ <circle cx="574" cy="894" r="18" fill="#475b67"/><text class="small white center bold" x="574" y="901">7</text>
+ <use xlink:href="#pad" x="650" y="894"/>
+ <text class="pin" x="688" y="906" style="fill:#fff">GND</text>
+</g>
+<rect x="50" y="983" width="1100" height="101" rx="16" fill="#e7e0f0"/>
+<text class="bold" x="75" y="1026">第 3 口　SDA 接 GPIO38</text><text class="bold" x="627" y="1026">第 6 口　VCC 接 S3 的 5V</text>
+<text class="small" x="75" y="1062">第 4 口 DATA 接 GPIO14，不能和 SDA 互换。</text><text class="small" x="627" y="1062">5V 只接这块组合板的 VCC，不接信号脚。</text>
+<text class="bold" x="54" y="1135">喇叭接右侧白色两针插座。两根喇叭线都不能接 GND。</text>
+<text class="small muted" x="54" y="1177">大人接线：存储卡槽留空，断开马达和驱动板。主板只用一路电源，接 USB 时不要再接外部 5V。</text>
+<text class="small muted" x="54" y="1212">仅适用本款七针组合板与播放版固件。独立 INMP441 只用 3.3V，不能照此图接。</text>
+<text class="meta muted" x="54" y="1253">2026-12-19　/　实机播放确认　·　板形示意，按印字核对</text>
 </svg>

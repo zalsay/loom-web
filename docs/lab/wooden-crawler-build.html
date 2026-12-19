@@ -32,7 +32,7 @@
 <small>点一步，单独看</small><div id="list"></div></aside></section>
 <details id="detail" hidden><summary>展开音频版端口图 · 认名字，不按模型上的位置插线</summary><a href="wooden-dog-audio-wiring.svg"><img src="wooden-dog-audio-wiring.svg" alt="音频专用预装板的 MIC、SPK、供电及喇叭端口对照"></a></details>
 <section id="preview" class="render-card" aria-label="Blender 写实预览"><h2>Blender 写实预览</h2><p>这里仅展示木纹、螺丝和元件材质，不能照图混接马达与麦克风。请按所选版本的端口图接线。</p><img src="wooden-dog-realistic-hero.png" alt="木质机器狗木架、PCB、马达、驱动板和麦克风的 Blender 写实渲染" /><p><a href="wooden-dog-realistic.blend">下载 Blender 场景</a> · <a href="../../tools/render_wooden_dog_scene.py">查看生成脚本</a></p></section>
-<section class="render-card" id="audioCard" hidden><h2>装好后，从上方检查</h2><p>左边是喇叭，中间是主板，右边是麦克风和功放合在一起的音频板。图中位置和线色仅为示意。电源在画面外，试音前由大人接好。</p><a href="wooden-dog-audio-detail.png"><img src="wooden-dog-audio-detail.png" alt="音频安装特写，喇叭仅通过两根线接到音频板的输出插座"></a><p><a href="wooden-dog-audio.blend">可编辑动画场景</a> · <a href="../../tools/render_wooden_dog_audio.py">生成脚本</a> · <a href="wooden-dog-audio.png">整机图</a></p></section>
+<section class="render-card" id="audioCard" hidden><h2>装好后，从上方检查</h2><p>左边是喇叭，中间是主板，右边是麦克风和功放合在一起的音频板。图中位置和线色仅为示意。实物板第 3 口 SDA 接 GPIO38，第 6 口 VCC 接主板 5V，以七线图为准。</p><a href="wooden-dog-audio-detail.png"><img src="wooden-dog-audio-detail.png" alt="音频安装特写，喇叭仅通过两根线接到音频板的输出插座"></a><p><a href="wooden-dog-audio.blend">可编辑动画场景</a> · <a href="../../tools/render_wooden_dog_audio.py">生成脚本</a> · <a href="wooden-dog-audio.png">整机图</a></p></section>
 <footer>这是装配示意，不控制实物。孔位、腿的方向和固定件以木架套件图为准。自动播放只供预览，不代替大人的安全检查。
 <nav><a href="wooden-crawler-build.md">现场手册</a><a href="wooden-crawler-wiring-kids.svg">孩子的端口图</a><a href="wooden-crawler-wiring.svg">成人接线图</a><a href="wooden-crawler-wiring.md">逐线核对表</a></nav></footer>
 </main>
@@ -52,16 +52,16 @@ const walkSteps=[
 const modes={pdm:['IO42 — CLK','IO14 — DATA','GND — GND'],i2s:['IO42 — SCK','IO14 — SD','GND — GND 和 L/R','IO41 — WS','3V3 — VDD']};
 function micSteps(){const pdm=$('micChoice').value==='pdm';return [
  ['单独拿出听声音套件','让大人确认这是已调好的唤醒版，并指出听到声音时提示会出现在哪里。','先断开全部电源，拔掉马达小板、马达和喇叭。没有可见提示就只认口。',[]],
- ['只接一块麦克风',pdm?'找写着 MIC 的一边。IO41 留空，不接 SPK 那边的口。':'只用独立麦克风。L/R 接地，VDD 接 3V3，不接 5 V。',pdm?'大人核对电源后才接 VCC 和 GND。供电不明就先不接。':'让大人检查每条线的两头，再通电。',modes[$('micChoice').value]],
+ ['只接一块麦克风',pdm?'找写着 MIC 的一边。IO41 留空，不接 SPK 那边的口。':'只用独立麦克风。L/R 接地，VDD 接 3V3，不接 5 V。',pdm?'鹿小班组合板 VCC 接 S3 的 5V，GND 接 GND。':'让大人检查每条线的两头，再通电。',modes[$('micChoice').value]],
  ['说一声「小白小白」','大人核对后通电。先说「小白小白」，再分开说「小白」和「小鸭小鸭」。','只看备好的提示，不等小狗说话或走动。没有提示设备就跳过。结束后断电。',[]]
 ]}
 const audioSteps=[
  ['找齐音频套件','找出小狗主板、带 MIC 和 SPK 的音频板、圆喇叭、配套线束和绝缘垫柱。','请大人先确认：这块预装主板既能收音，也能播放。只会听的版本请选「只接麦克风」。',[]],
  ['把板和喇叭固定好','断电。用绝缘垫柱固定两块板，给麦克风的小孔留出声音通道。喇叭装在另一端，朝外。','只固定喇叭外圈，不压中间的薄膜。线束留一点余量，避开腿和连杆。',[]],
  ['接小狗的耳朵','在音频板找 MIC。对照两头的字，让大人接好时钟、数据和共用地线。','麦克风的 DATA 接 IO14，别插到另一边的 SDA。',['IO42 → CLK','IO14 ← DATA','GND ↔ GND']],
- ['接播放的三根线','找到 SPK 那一边。看清是 IO1，不是 IO14。只有大人确认 SDA 是音频输入时，才接 IO38。','先取出存储卡。接口或预装版本对不上就停下，不要换口试插。',['IO41 → BCLK','IO1 → LRCLK / WS','IO38 → SDA / DIN']],
- ['接供电线和喇叭插头','保持断电。大人按标签核对 VCC 和 GND。两针喇叭插头只插音频板上配套的喇叭输出口。','喇叭两根线都不能接 GND。马达口和喇叭口即使长得像，也不能互换。',['匹配电源 + → VCC','电源 − → GND','SPK+ / SPK− ↔ 喇叭']],
- ['先听，再说','大人复查后通电。先用预设的试听功能小声播一段，停下后再对麦克风说话，观察预设的收音提示。','听到声音只证明喇叭会响。收音要单独验证。啸叫、发热或重启就立刻断电。',[]]
+ ['接播放的三根线','找到 SPK 那一边。看清是 IO1，不是 IO14。第 3 个口 SDA 必须接 GPIO38，播放数据走这根线。','先取出存储卡。接口或预装版本对不上就停下，不要换口试插。',['IO41 → BCLK','IO1 → LRCLK / WS','GPIO38 → SDA']],
+ ['接供电线和喇叭插头','断电后，大人把第 6 口 VCC 接 S3 的 5V，第 7 口 GND 接 GND。喇叭插右侧白色两针口。','喇叭两根线都不能接 GND。马达口和喇叭口即使长得像，也不能互换。',['S3 5V → VCC','S3 GND → GND','SPK+ / SPK− ↔ 喇叭']],
+ ['说「小白小白」','大人检查七根线后通电。说「小白小白」，听小狗有没有回答「我在」。等它说完，隔几秒再试。','听到声音只证明喇叭会响。收音要单独验证。啸叫、发热或重启就立刻断电。',[]]
 ];
 let audioMode=false, listening=false, step=0, timer=null, frame=0, start=0, yaw=0, drag=null;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,7 +126,7 @@ function draw(t){
  const pairs=mic?modes[pdm?'pdm':'i2s']:walkPins;
  if(!mic||step>0)pairs.forEach((s,i)=>{const z=(i-(pairs.length-1)/2)*(pairs.length>3?34:52);const a=[left+76,z,13],b=[x-76,z,13];const f=smooth((t-i*.105)*2.25);wire(a,b,colors[i],f,0);if(f>.18)tag((left+x)/2,z,13,s,colors[i],pairs.length>3?16:18)});
  if(mic){if(step===0){tag(0,138,0,'只选一块，先断电')}
-  else{tag(0,156,0,pdm?'VCC、GND 接已核对的麦克风电源':'只接 3V3，不接 5 V');if(step===2){tag(0,-216,0,'「小白小白」');for(let i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle='#8b559f';ctx.lineWidth=3;ctx.arc(...project(x+83,0,17),12+18*i+10*t,-.9,.9);ctx.stroke()}}}return}
+  else{tag(0,156,0,pdm?'鹿小班：5V → VCC，GND 接 GND':'只接 3V3，不接 5 V');if(step===2){tag(0,-216,0,'「小白小白」');for(let i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle='#8b559f';ctx.lineWidth=3;ctx.arc(...project(x+83,0,17),12+18*i+10*t,-.9,.9);ctx.stroke()}}}return}
  if(step===1){tag(0,166,0,'马达口留空 · 大人核对电源线')}
  if(step===2){remote(297,0,lift(.08),t>.4&&t<.66);tag(297,-142,0,'遥控器');tag(0,162,0,t>.4&&t<.66?'短按 ↑ · 观察输出':'松手停 · 马达仍不接')}
  if(step===3){const mx=291+42*(1-smooth(t*2));motor(mx,0,0,Math.PI*4*clamp((t-.54)*3));wire([x+39,52,25],[mx-66,21,12],'#bc7b27',smooth(t*2),0);tag(294,-142,0,'马达');tag(0,162,0,'两针插头接马达口 · 先固定，后试转')}

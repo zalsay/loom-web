@@ -31,11 +31,13 @@ idf.py -B build -D FLASHDUCK_BOARD=wooden-dog-luxiaoban-cam build
 
 ## 「小白小白」离线唤醒测试版
 
-拔掉 USB 后接线，按实际 PCB 丝印及[鹿小班 DC-DC 版原理图](https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf)核对；驱动、电机和扬声器均不接。以下两种麦克风接法二选一，不能共接。
+拔掉 USB 后接线，按实际 PCB 丝印及[鹿小班 DC-DC 版原理图](https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf)核对；断开驱动和电机。仅播放版接配套喇叭，存储卡槽留空。以下两种麦克风接法二选一，不能共接。
 
 ### LMD2718＋NS4168 组合板（当前机器狗）
 
-收音-only 版只接组合板 **MIC** 区：CAM `GPIO42`（H2-5）→ `CLK`，`DATA` → CAM `GPIO14`（H1-19），`GND` → CAM `GND`（H2-20）。接 `VCC` 前核对模块额定电压和电源余量；若另用电源，其负极也共地。收音-only 版的 **SPK** 区 `LRCLK`、`BCLK`、`SDA` 及扬声器全部断开，`GPIO41` 不用。启用 `WOODEN_DOG_WAKE_CUE=ON` 的 PDM 音频版，另外接 **SPK** 区：`GPIO41` → `BCLK`、`GPIO1` → `LRCLK/WS`、`GPIO38` → `SDA/DIN`，喇叭两线接配套 `SPK+ / SPK−`，不接系统 GND。不能把 `SDA` 当作麦克风数据输出，所有电压和数据脚必须兼容 3.3 V 逻辑。
+按[实机七线图](../../../../docs/lab/wooden-dog-audio-wiring.svg)核对：白色喇叭座朝右，左侧排针从上到下为 `LRCLK → GPIO1`、`BCLK → GPIO41`、**`SDA → GPIO38`**、`DATA → GPIO14`、`CLK → GPIO42`、**`VCC → S3 5V`**、`GND → GND`。音频版接齐七根线，配套喇叭插白色两针座，两根喇叭线均不接 GND。主板不可双路供电。2026-12-19，本机通过 USB 触发试听，现场确认听到了「我在」。
+
+纯收音版将下方 `WOODEN_DOG_WAKE_CUE` 设为 `OFF`，只接 `DATA / CLK / VCC / GND`，不接上方三个播放口及喇叭。
 
 ```sh
 idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
@@ -83,4 +85,4 @@ idf.py -B build-wake -D SDKCONFIG=sdkconfig.wake \
 
 测试版的[分区表](partitions.wake.csv)保留 NVS 和应用原地址，增加 `0x210000` 起 4 MiB 的模型区。已核对本机备份中该范围原为空白；其他板仍需独立核对。接麦后经确认再刷，同一构建的分区表、应用和 `srmodels.bin` 必须成套写入，不擦 NVS、不全片擦除。回退时恢复默认构建的分区表和应用。
 
-首次验收：只接 USB 和麦克风，确认串口出现 `Listening locally for 小白小白`。分别说「小白小白」「小白」「小鸭小鸭」，再测试安静、普通交谈与不同距离；记录命中、漏识和误报。编译通过不代表真人识别和电气接线已验证。
+首次验收：按所选版本接好音频板，播放版另接喇叭，确认串口出现 `Listening locally for 小白小白`。分别说「小白小白」「小白」「小鸭小鸭」，再测试安静、普通交谈与不同距离；记录命中、漏识和误报。编译通过不代表真人识别和电气接线已验证。

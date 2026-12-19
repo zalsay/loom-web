@@ -114,16 +114,16 @@
     <text class="pin cText" x="282" y="913" text-anchor="end">IO42 · H2-5</text>
     <text class="pin dText" x="282" y="945" text-anchor="end">IO14 · H1-19</text>
     <text class="pin gText" x="282" y="977" text-anchor="end">GND · H2-20</text>
-    <text class="pin pText" x="282" y="1009" text-anchor="end">匹配电源 ＋</text>
+    <text class="pin pText" x="282" y="1009" text-anchor="end">S3 5V · H1-20</text>
     <text class="pin cText" x="396" y="913">CLK（输入）</text>
     <text class="pin dText" x="396" y="945">DATA（输出）</text>
     <text class="pin gText" x="396" y="977">GND</text>
-    <text class="pin pText" x="396" y="1009">VCC（先核规格）</text>
+    <text class="pin pText" x="396" y="1009">VCC（组合板）</text>
     <path class="wire clk" d="M298 907H380"/>
     <path class="wire data" d="M380 939H298"/>
     <path class="wire ground" d="M298 971H380"/>
-    <path class="wire power conditional" d="M298 1003H380"/>
-    <text class="note" x="74" y="1059">供电电压和 3.3 V 信号兼容性先核对；电源负极共地。</text>
+    <path class="wire power" d="M298 1003H380"/>
+    <text class="note" x="74" y="1059">鹿小班组合板：VCC 接主板 5V，GND 接 GND。</text>
     <text class="note" x="74" y="1086">IO41 不用；SPK 区 LRCLK / BCLK / SDA 及</text>
     <text class="note" x="74" y="1113">喇叭均不接。不要把 SPK 的 SDA 当成 MIC 的 DATA。</text>
 
@@ -161,8 +161,8 @@
     <rect class="pill" x="72" y="1248" width="1136" height="61" rx="10"/>
     <text class="pin" x="88" y="1273">主板只用已核对的供电接口。若采用稳压 5 V 线束：正极 → 5V_IN（H1-20）、负极 → GND（H2-20）</text>
     <text class="note pText" x="88" y="1296">板上两口 USB 的 VBUS 均与 5V_IN 相通。禁止双路供电；不直连裸电芯。</text>
-    <text class="note" x="72" y="1340">当前固件不启用 OV3660 / DVP、SPK / 喇叭或舵机；默认电机版也不接任何麦克风。</text>
-    <text class="note" x="72" y="1371">实线表示接线路径；红色虚线表示电源规格待确认。箭头表示信号方向，地线不表示电机供电回流经过 CAM。</text>
+    <text class="note" x="72" y="1340">图 A、B、C 不接喇叭。需要播放「我在」时，改看音频版 D 的七线图。</text>
+    <text class="note" x="72" y="1371">音频版 D：SDA 接 GPIO38，DATA 接 GPIO14，VCC 接 S3 的 5V。请完整核对其余四根线。</text>
   </g>
-  <text class="meta" x="48" y="1447">图纸 REV 04 · 2026-12-18 · 按固件与板卡资料绘制，未据此完成实机接线验收</text>
+  <text class="meta" x="48" y="1447">图纸 REV 05 · 2026-12-19 · 音频版 D 已试听；电机和备选麦克风单独验收</text>
 </svg>

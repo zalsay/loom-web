@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1492" viewBox="0 0 1000 1492" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">小木狗的接线图</title>
-  <desc id="desc">一次只试一样。固件和接口已由大人准备好。试走路：主板 IO47 连马达小板 INA，IO21 连 INB，GND 连 GND。两针马达口接马达插头，马达小板电源正负分别连 VCC 和 GND。试试小狗听你说话：主板 IO42 连麦克风 CLK，IO14 连 DATA，GND 连 GND。麦克风 VCC 供电由大人核对。大人接线和通电。</desc>
+  <desc id="desc">一次只试一样。固件和接口已由大人准备好。试走路：主板 IO47 连马达小板 INA，IO21 连 INB，GND 连 GND。两针马达口接马达插头，马达小板电源正负分别连 VCC 和 GND。试试小狗听你说话：主板 IO42 连麦克风 CLK，IO14 连 DATA，GND 连 GND。鹿小班组合板 VCC 接 S3 的 5V；完整播放版另接 SDA 到 GPIO38。大人接线和通电。</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #27372d; }
     .title { font-size: 65px; font-weight: 780; letter-spacing: 2px; }
@@ -99,7 +99,7 @@
     <text class="label white" x="95" y="839">2</text>
     <text class="section" x="139" y="843">试试小狗听你说话</text>
 
-    <text class="body" x="77" y="898">只试听声音时，找主板和小麦克风上的三个口</text>
+    <text class="body" x="77" y="898">只收音：找主板和鹿小班音频板上写着 MIC 的一边</text>
 
     <rect x="77" y="928" width="284" height="178" rx="18" fill="#fffaff" stroke="#d2bfdf" stroke-width="2"/>
     <rect x="639" y="928" width="284" height="178" rx="18" fill="#fffaff" stroke="#d2bfdf" stroke-width="2"/>
@@ -122,14 +122,14 @@
     </g>
 
     <rect x="77" y="1124" width="846" height="78" rx="13" fill="#e9dff3"/>
-    <text class="small" x="96" y="1151">大人先确认用哪种电源：</text>
-    <text class="small" x="96" y="1182">麦克风电源 ＋</text><path class="line" d="M265 1175H314" stroke="#b36631" stroke-dasharray="8 7"/>
+    <text class="small" x="96" y="1151">这块鹿小班组合板这样接电源：</text>
+    <text class="small" x="96" y="1182">主板 5V</text><path class="line" d="M265 1175H314" stroke="#b36631"/>
     <text class="pin" x="329" y="1184">VCC</text>
-    <text class="small" x="501" y="1182">电源 −</text><path class="line" d="M586 1175H635" stroke="#64716c" stroke-dasharray="8 7"/>
-    <text class="pin" x="651" y="1184">GND</text><text class="mini" x="736" y="1183">（麦克风上）</text>
+    <text class="small" x="501" y="1182">主板 GND</text><path class="line" d="M613 1175H642" stroke="#64716c"/>
+    <text class="pin" x="651" y="1184">GND</text><text class="mini" x="736" y="1183">（音频板上）</text>
 
     <text class="body" x="77" y="1243">说「小白小白」，看看大人指给你的提示有没有出现</text>
-    <text class="small" x="77" y="1281">没有提示设备就跳过。这一张不接马达小板、马达和喇叭</text>
+    <text class="small" x="77" y="1281">要听「我在」请看音频版七线图，别漏接 SDA → GPIO38</text>
   </g>
 
   <rect x="45" y="1333" width="910" height="126" rx="29" fill="#ffedc5"/>
