@@ -54,12 +54,15 @@
       <g class="ov-text" text-anchor="middle"><text x="872" y="152">喇叭</text><text x="872" y="178" class="ov-small">白色两针座</text><text x="872" y="391">TT 马达</text><text x="872" y="416" class="ov-small">两针插头</text></g>
       <text class="ov-pin" x="19" y="298">USB 5V</text><text class="ov-small" x="19" y="325">主板供电</text>
       <text class="ov-small" x="824" y="336">马达电源 +</text><text class="ov-pin" x="698" y="369" style="fill:#9c421f">VCC</text>
-      <path class="ov-line" stroke="#53656d" d="M290 464V493H948V316H742V315 M641 464V493 M879 469V493"/>
-      <circle cx="641" cy="493" r="5" fill="#53656d"/><circle cx="879" cy="493" r="5" fill="#53656d"/>
+      <path class="ov-line" stroke="#53656d" d="M290 464V493H943V295H784 M671 464V493 M879 472V493"/>
+      <text class="ov-pin" x="266" y="453">GND</text>
+      <text class="ov-pin" x="717" y="302">GND</text>
+      <text class="ov-pin" x="649" y="453">GND</text>
+      <circle cx="671" cy="493" r="5" fill="#53656d"/><circle cx="879" cy="493" r="5" fill="#53656d"/>
       <text class="ov-small" x="804" y="467">马达电源 −</text>
       <text class="ov-small" x="360" y="521">S3、音频板、L9110S 与马达电源负极共地</text>
     </svg>
-    <figcaption>总图显示一套整机接线。马达电源规格、点动和音频联调仍要按步骤验收；图上的颜色不是实际线色。</figcaption>
+    <figcaption>总图按功能排列，找针脚请看下方分板图。灰色线是共同的 GND：S3 的 H2-20 用分线端子接音频板和驱动板；驱动板 GND 另用短线直接回马达电源负极，马达电流不经过 S3。</figcaption>
   </figure>
   <div class="sheet grid">
     <article><h3>主板与动力</h3><p>鹿小班 ESP32-S3 CAM（DC-DC 版）、L9110S 马达小板、TT 马达、两针马达插头、遥控器。</p></article>
@@ -145,7 +148,7 @@
       <g data-route="H2-17" aria-label="H2-17 接 驱动 INB"><path d="M617 524H695" stroke="#285b82" stroke-width="4"/><circle cx="617" cy="524" r="8" fill="#fff" stroke="#285b82" stroke-width="4"/><rect x="696" y="512" width="192" height="24" rx="5" fill="#285b82"/><text x="703" y="530" class="map-callout" text-anchor="start">驱动 INB</text></g>
       <g data-route="H2-20" aria-label="H2-20 接共地点"><path d="M617 605H695" stroke="#4b6168" stroke-width="4"/><circle cx="617" cy="605" r="8" fill="#fff" stroke="#4b6168" stroke-width="4"/><rect x="696" y="593" width="192" height="24" rx="5" fill="#4b6168"/><text x="703" y="611" class="map-callout" text-anchor="start">接共地点</text></g>
       </svg>
-    <figcaption>未画彩线的口不接；主板供电用原生 USB1（USB-OTG）。<code>H1-20</code> 在原理图标 <code>5V_IN</code>、板上标 <code>5V</code>，USB 供电时用它给音频组合板取电，不接马达电源。</figcaption>
+    <figcaption>按板上的数字找口：例如 IO47 是右排第 16 针，不是第 47 针。未画彩线的口不接；主板供电用原生 USB1（USB-OTG）。<code>H1-20</code> 在原理图标 <code>5V_IN</code>、板上标 <code>5V</code>，USB 供电时用它给音频组合板取电，不接马达电源。</figcaption>
   </figure>
   <p class="board-note">针序和实物朝向依据鹿小班的 <a href="https://www.xinlucity.com/?s=resourcedetail/index/id/555.html">ESP32-S3 CAM 板卡资料</a>及 <a href="https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf">DC-DC 版原理图</a>交叉核对。先认板上丝印，别把背面朝上接。</p>
 </section>
@@ -159,7 +162,7 @@
 
 <section id="motor" class="paper-start" aria-labelledby="motor-title">
   <h2 id="motor-title"><span class="num">04</span>连马达小板，先不插马达</h2>
-  <p class="intro">S3 只有右排接这块驱动板。电源模块和马达接到 L9110S，<strong>不经过 S3 的正极或信号脚</strong>。第一次装马达时不要直接落地试走。</p>
+  <p class="intro">S3 右排的 IO47 和 IO21 只传控制信号，H2-20 接共地。<strong>马达供电不经过 S3</strong>。驱动板按 INA、INB、GND、VCC 印字接，不按表格行序猜插针顺序。</p>
   <p class="map-scroll">小屏可在图内左右滑动，查看两排针脚。</p>
   <figure class="sheet map-view" tabindex="0" aria-label="按 S3 针序画的驱动板接线，小屏可左右滑动">
       <svg class="mechanic pin-map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 680" role="img" aria-labelledby="map-motor-title map-motor-desc">
@@ -180,7 +183,7 @@
         <tr><td>S3 <code>GPIO47</code>（H2-16）</td><td>L9110S <code>INA</code></td><td>单向点动，最长 1 秒</td></tr>
         <tr><td>S3 <code>GPIO21</code>（H2-17）</td><td>L9110S <code>INB</code></td><td>此版保持低电平</td></tr>
         <tr><td>S3 <code>GND</code>（H2-20）</td><td>L9110S <code>GND</code></td><td>同时连马达电源负极；主板只作共地参考</td></tr>
-        <tr><td>马达独立电源正极</td><td>L9110S <code>VCC</code></td><td>采购模块右组 5V 待核对带载后使用</td></tr>
+        <tr><td>马达独立电源正极</td><td>L9110S <code>VCC</code></td><td>右组下排 5V，确认电压和启动电流匹配后才接；上排 GND 直回驱动板 GND</td></tr>
         <tr><td>TT 马达的两针插头</td><td>驱动板同一通道的两针马达输出</td><td>先留空；两根马达线都不接系统 GND</td></tr>
       </tbody>
     </table>
@@ -188,7 +191,7 @@
   <div class="sheet check">
     <h3>大人检查三次，孩子再看马达转</h3>
     <ol>
-      <li><strong>不插马达：</strong>确认 INA、INB 都有可靠下拉；用仪表检查上电、复位和停止时两路为低，松手、断连或超时能停止。</li>
+      <li><strong>不插马达：</strong>先确认驱动板接受 3.3V 控制信号，INA、INB 各有可靠下拉；用仪表检查上电、复位和停止时两路为低，松手、断连或超时能停止。</li>
       <li><strong>准备遥控：</strong>等已配对的遥控器连接后，按住板上 BOOT 满 5 秒、不到 9 秒松开，进入 15 秒窗口。先按一下左键并松开，再短按 ↑。</li>
       <li><strong>断电插马达：</strong>固定好外壳，让轴悬空，再通电短按 ↑，确认松手就停。这个版本不支持倒车、转向或调速。</li>
     </ol>
@@ -273,12 +276,12 @@
   <h2 id="verify-title"><span class="num">07</span>同一套接线，分步通电检查</h2>
   <div class="sheet check">
     <ol>
-      <li><strong>先听声音：</strong>马达电源保持关闭，只给主板和音频板通电。说「小白小白」，看能不能听到「我在」；等播完几秒再说一次。USB 直触发「我在」已实机听到，语音唤醒须另验。</li>
-      <li><strong>再看马达：</strong>断电后复核马达供电，装上已通过台架点动的马达，再架空小狗。通电、解锁遥控，短按 ↑、松手，确认腿能动、松手能停且线束不夹。</li>
+      <li><strong>先听声音：</strong>断电后先断开马达和驱动板，避免向未供电的驱动板送信号。只给主板和音频板通电。说「小白小白」，看能不能听到「我在」；等播完几秒再说一次。USB 直触发「我在」已实机听到，语音唤醒须另验。</li>
+      <li><strong>再看马达：</strong>全部断电后接回驱动板，复核供电，接上已通过台架点动的马达并架空小狗。通电、解锁遥控，短按 ↑、松手，确认腿能动、松手能停且线束不夹。</li>
       <li><strong>最后一起检查：</strong>确认两路电源只共地、5V 不相连，再检查整机走路、停机和播音是否互相影响；电源带载与整机联调尚待现场验证。都正常再断电移到平地做短试。</li>
     </ol>
   </div>
   <p class="route">上电就转、松手不停、卡住、异常发热、掉压重启或声音异常：立即关掉两路电源，再查线，不继续按遥控器。</p>
 </section>
-<footer><a href="#top">回到顶部 ↑</a><p>按照这台小木狗的板卡丝印绘制。音频直播放验证不代表整机带载和联调已通过。</p></footer>
+<footer><a href="#top">回到顶部 ↑</a><p>按照这台小木狗的板卡丝印绘制。音频直接试听已通过；马达带载和整机联调仍需实测。</p></footer>
 </main></body></html>
