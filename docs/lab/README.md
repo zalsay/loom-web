@@ -48,7 +48,7 @@ PBC（Project-based-Creation）由项目发起人定义，参考 PBL，核心主
 
 ### 单项样机参考（不是活动的默认项目）
 
-- 木质机器狗：[分步 3D 搭建动画](wooden-crawler-build.html) · [音频版安装](wooden-crawler-build.html#audio) · [音频版端口图](wooden-dog-audio-wiring.svg) · [完整搭建文档](wooden-crawler-build.md) · [孩子看的端口接线图](wooden-crawler-wiring.html)。
+- 木质机器狗：[整机安装图册（单个离线 HTML）](wooden-dog-install-atlas.html)。从上到下核对同一套主板、供电、马达、木架和音频接线。
 
 ## 每次活动的最小准备链路
 

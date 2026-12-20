@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小木狗 · 安装图册</title>
+<style>
+:root{color-scheme:light;--ink:#20372f;--muted:#50665c;--line:#c5d5ca;--green:#1c654e;--page:#f5f3ea;--paper:#fffefa;--warn:#f9ebcd;--purple:#5d427a}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 system-ui,"PingFang SC","Noto Sans CJK SC",sans-serif}main{width:min(1120px,100% - 36px);margin-inline:auto;padding:36px 0 60px}h1,h2,h3,p{margin:0}h1{font-size:clamp(38px,7vw,72px);line-height:1.08;letter-spacing:-.04em}h2{font-size:clamp(25px,4.5vw,38px);line-height:1.22}h3{font-size:19px}a{color:var(--green);text-underline-offset:.22em}a:focus-visible{outline:2px solid #ac5e20;outline-offset:4px}header{border-top:6px solid var(--green);padding:24px 4px 0}.eyebrow{margin:0 0 15px;color:var(--green);font-weight:750;letter-spacing:.12em;font-size:14px}.lede{margin:16px 0;color:var(--muted);font-size:clamp(16px,2vw,20px)}nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 22px}nav a{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:5px 11px;font-weight:650;text-decoration:none}.warning{padding:13px 16px;background:var(--warn);border-left:4px solid #aa672b;border-radius:0 8px 8px 0}section{margin-top:34px;scroll-margin-top:16px}section>h2{margin-bottom:9px}.num{display:inline-block;vertical-align:middle;margin-right:10px;text-align:center;border-radius:9px;background:var(--green);color:white;font-size:17px;padding:5px 8px;letter-spacing:.03em}.voice .num{background:var(--purple)}.intro{color:var(--muted);margin-bottom:14px}.sheet{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:clamp(12px,2.6vw,26px)}.sheet+.sheet{margin-top:12px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.grid article{padding:12px 14px;background:#eef3ec;border-radius:9px}.grid article p{margin-top:5px}.route{border-left:4px solid var(--green);padding:9px 14px;background:#eaf2eb;margin:12px 0}.voice .route{background:#f1eaf7;border-color:var(--purple)}figure{margin:0}figure img{display:block;width:100%;height:auto}.drawing{margin-top:12px;padding:0;overflow:hidden}.drawing img{background:#f6f6ef}figcaption{padding:10px 14px;color:var(--muted);font-size:14px}caption{text-align:left;font-weight:750;padding:0 0 7px}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #dce5db;vertical-align:top}th{background:#e9f0e9}tr:last-child td{border-bottom:0}code{font:650 .95em ui-monospace,Menlo,monospace;white-space:nowrap}ol{margin:.5em 0 0;padding-left:1.45em}li+li{margin-top:5px}.seal{font-weight:700;color:var(--green)}.mechanic{display:block;width:100%;height:auto}.check{margin-top:12px}.check h3{margin-bottom:6px}.check ul{margin:0;padding-left:1.2em}footer{margin-top:27px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:14px}footer a{margin-right:12px}
+@media(max-width:600px){main{width:calc(100% - 24px);padding:20px 0 34px}.grid{grid-template-columns:1fr;gap:6px}nav{gap:5px}nav a{padding:4px 7px;font-size:14px}section{margin-top:26px}th,td{padding:6px 5px;font-size:14px}img{max-width:100%}}
+@page{size:A4 portrait;margin:11mm}@media print{body{background:#fff;font-size:11.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}main{width:auto;padding:0}header{padding:12px 0 0}h1{font-size:27pt}h2{font-size:19pt}h3{font-size:13pt}.lede{margin:6px 0 10px}nav,.repo-only{display:none}section{margin-top:16px}section.paper-start{break-before:page}.sheet,.warning,figure,.route,tr{break-inside:avoid}.sheet{padding:10px 13px}.drawing{padding:0}.drawing img{max-height:175mm;object-fit:contain}.intro{margin-bottom:8px}.grid{gap:6px}footer{margin-top:12px}}
+</style>
+</head>
+<body><main>
+<header id="top">
+  <p class="eyebrow">AILAB / 现场图纸 · 2026-12-20</p>
+  <h1>小木狗安装图册</h1>
+  <p class="lede">一套完整配置：鹿小班 S3 主板、组合音频板和喇叭、L9110S 驱动板和 TT 马达。先看整机总图，再从上往下核对。</p>
+  <nav aria-label="跳到图纸"><a href="#parts">01 整机总图</a><a href="#power">02 电源</a><a href="#motor">03 马达</a><a href="#frame">04 木架</a><a href="#audio">05 音频</a><a href="#verify">06 通电检查</a></nav>
+  <p class="warning"><strong>换线前，先关掉主板和马达的全部电源。</strong>孩子找零件、认端口；大人接线、通电和测试。同一套接线分步检查；马达电源的 5V 不接 S3 的 5V。</p>
+</header>
+
+<section id="parts" aria-labelledby="parts-title">
+  <h2 id="parts-title"><span class="num">01</span>整机总图与零件</h2>
+  <p class="intro">主板用已预装 PDM 唤醒与本地播放固件的那一块。主板带音频，驱动板带马达；两路电源只共地。</p>
+  <figure class="sheet">
+    <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 543" role="img" aria-labelledby="overview-title overview-desc">
+      <title id="overview-title">小木狗整机接线总图</title>
+      <desc id="overview-desc">USB 给 S3 供电。S3 的 5V 接音频板 VCC，五根音频信号线连接 S3 和音频板。配套喇叭插音频板白色两针座。独立马达电源正极接 L9110S VCC。S3 GPIO47 接 INA，GPIO21 接 INB，TT 马达接驱动板两针输出。三块板与马达电源的 GND 相连，两路 5V 不互接。</desc>
+      <style>
+        .ov-text{font:600 23px system-ui,"PingFang SC",sans-serif;fill:#20372f}.ov-pin{font:700 21px system-ui,"PingFang SC",sans-serif;fill:#20372f}.ov-small{font:600 20px system-ui,"PingFang SC",sans-serif;fill:#435b50}.ov-line{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+      </style>
+      <rect width="960" height="543" rx="18" fill="#f1f4ed"/>
+      <rect x="171" y="73" width="238" height="391" rx="15" fill="#e5f0e7" stroke="#53816c" stroke-width="2"/>
+      <rect x="557" y="73" width="227" height="242" rx="15" fill="#ede5f3" stroke="#8d72a3" stroke-width="2"/>
+      <rect x="557" y="344" width="227" height="120" rx="15" fill="#e9eef3" stroke="#71869b" stroke-width="2"/>
+      <rect x="805" y="118" width="134" height="83" rx="13" fill="#fffaf0" stroke="#9b8063" stroke-width="2"/>
+      <rect x="805" y="360" width="134" height="73" rx="13" fill="#fffaf0" stroke="#9b8063" stroke-width="2"/>
+      <text class="ov-text" x="189" y="110">S3 主板</text><text class="ov-text" x="575" y="106">组合音频板</text><text class="ov-text" x="575" y="377">L9110S</text>
+      <g class="ov-pin" text-anchor="end">
+        <text x="394" y="144">GPIO1</text><text x="394" y="173">GPIO41</text><text x="394" y="202">GPIO38</text><text x="394" y="231">GPIO14</text><text x="394" y="260">GPIO42</text><text x="394" y="289">5V</text><text x="394" y="400">GPIO47</text><text x="394" y="433">GPIO21</text>
+      </g>
+      <g class="ov-pin">
+        <text x="574" y="144">LRCLK</text><text x="574" y="173">BCLK</text><text x="574" y="202">SDA</text><text x="574" y="231">DATA</text><text x="574" y="260">CLK</text><text x="574" y="289">VCC</text><text x="574" y="400">INA</text><text x="574" y="433">INB</text>
+      </g>
+      <path class="ov-line" stroke="#76519a" d="M409 137H557 M409 166H557 M409 195H557"/>
+      <path class="ov-line" stroke="#208373" d="M409 224H557 M409 253H557"/>
+      <path class="ov-line" stroke="#ad4b27" d="M409 282H557 M124 304H171 M683 344V329H812"/>
+      <path class="ov-line" stroke="#486784" d="M409 393H557 M409 426H557"/>
+      <path class="ov-line" stroke="#9b672a" d="M784 149H805 M784 172H805 M784 389H805 M784 411H805"/>
+      <g class="ov-text" text-anchor="middle"><text x="872" y="152">喇叭</text><text x="872" y="178" class="ov-small">白色两针座</text><text x="872" y="391">TT 马达</text><text x="872" y="416" class="ov-small">两针插头</text></g>
+      <text class="ov-pin" x="19" y="298">USB 5V</text><text class="ov-small" x="19" y="325">主板供电</text>
+      <text class="ov-small" x="824" y="336">马达电源 +</text><text class="ov-pin" x="698" y="369" style="fill:#9c421f">VCC</text>
+      <path class="ov-line" stroke="#53656d" d="M290 464V493H948V316H742V315 M641 464V493 M879 469V493"/>
+      <circle cx="641" cy="493" r="5" fill="#53656d"/><circle cx="879" cy="493" r="5" fill="#53656d"/>
+      <text class="ov-small" x="804" y="467">马达电源 −</text>
+      <text class="ov-small" x="360" y="521">S3、音频板、L9110S 与马达电源负极共地</text>
+    </svg>
+    <figcaption>总图显示一套整机接线。马达电源规格、点动和音频联调仍要按步骤验收；图上的颜色不是实际线色。</figcaption>
+  </figure>
+  <div class="sheet grid">
+    <article><h3>主板与动力</h3><p>鹿小班 ESP32-S3 CAM（DC-DC 版）、L9110S 马达小板、TT 马达、两针马达插头、遥控器。</p></article>
+    <article><h3>木架与电源</h3><p>木板、腿、轴、连杆、垫片、紧固件、架空支架及维创梦工厂 3.3V / 5V 电源模块。</p></article>
+    <article><h3>音频</h3><p>鹿小班 LMD2718＋NS4168 七针组合板、白色两针喇叭插头、配套喇叭、绝缘垫柱。</p></article>
+  </div>
+</section>
+
+<section id="power" class="paper-start" aria-labelledby="power-title">
+  <h2 id="power-title"><span class="num">02</span>先认电源：左 3.3V，右 5V</h2>
+  <p class="intro">正面朝自己，Type-C 在右、红色按钮靠下。两组上排黑色都是 <code>GND</code>；下排红色左组 <code>3V3</code>、右组 <code>5V</code>。</p>
+  <figure class="sheet drawing"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAwIiBoZWlnaHQ9Ijk3NiIgdmlld0JveD0iMCAwIDEyMDAgOTc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyIgeG1sOmxhbmc9InpoLUNOIj4KICA8dGl0bGUgaWQ9InRpdGxlIj7lsI/mnKjni5fnmoTnlLXmupDmqKHlnZfvvJrlt6bovrkgMy4zVu+8jOWPs+i+uSA1VjwvdGl0bGU+CiAgPGRlc2MgaWQ9ImRlc2MiPuS+neeFp+eUqOaIt+ato+mdoueFp+eJh++8jFR5cGUtQyDmnJ3lj7PjgIHnuqLoibLmjInpkq7pnaDkuIvjgILkuIrmlrnkuKTnu4TmjpLpkojnmoTkuIrmjpLpu5HoibLlnYfmoIcgR05E77yb5LiL5o6S57qi6Imy5bem57uE5qCHIDNWM++8jOWPs+e7hOaghyA1VuOAgumqjOivgeW4pui9veiDveWKm+WQju+8jOWPs+e7hCA1ViDlj6/kvpsgTDkxMTBTIFZDQ++8jOWPs+e7hCBHTkQg5o6l6amx5Yqo5p2/IEdORCDlubbkuI4gUzMg5YWx5Zyw77yb55S15py65LiOIFMzIOeahCA1ViDkuI3nm7jov57jgII8L2Rlc2M+CiAgPHN0eWxlPgogICAgdGV4dCB7IGZvbnQtZmFtaWx5OiAiUGluZ0ZhbmcgU0MiLCAiTm90byBTYW5zIENKSyBTQyIsIHN5c3RlbS11aSwgc2Fucy1zZXJpZjsgZmlsbDogIzE5MzYyOTsgZm9udC1zaXplOiAyNHB4IH0KICAgIC50aXRsZSB7IGZvbnQtc2l6ZTogNDdweDsgZm9udC13ZWlnaHQ6IDgwMCB9IC5zdWIgeyBmaWxsOiAjNGM2NTVhIH0gLnNlY3Rpb24geyBmb250LXNpemU6IDI3cHg7IGZvbnQtd2VpZ2h0OiA3NjAgfQogICAgLnNtYWxsIHsgZm9udC1zaXplOiAxOXB4IH0gLm1pY3JvIHsgZm9udC1zaXplOiAxNnB4IH0gLmxpZ2h0IHsgZmlsbDogI2ZmZjdlOCB9IC5jZW50ZXIgeyB0ZXh0LWFuY2hvcjogbWlkZGxlIH0KICAgIC5waW50ZXh0IHsgZm9udC1zaXplOiAyMXB4OyBmb250LXdlaWdodDogNzQwIH0gLnN0cm9rZSB7IGZpbGw6IG5vbmU7IHN0cm9rZS13aWR0aDogNDsgc3Ryb2tlLWxpbmVjYXA6IHJvdW5kOyBzdHJva2UtbGluZWpvaW46IHJvdW5kIH0KICA8L3N0eWxlPgogIDxkZWZzPgogICAgPGcgaWQ9InBpbi1ibGFjayI+PHJlY3QgeD0iLTE1IiB5PSItMTUiIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCIgcng9IjUiIGZpbGw9IiMxODFiMjMiIHN0cm9rZT0iIzY2NzI3ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iLTQiIHk9Ii02IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgcng9IjIiIGZpbGw9IiNhY2IyYjMiLz48L2c+CiAgICA8ZyBpZD0icGluLXJlZCI+PHJlY3QgeD0iLTE1IiB5PSItMTUiIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCIgcng9IjUiIGZpbGw9IiNlMTQ5M2UiIHN0cm9rZT0iI2ZmYTM5NCIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iLTQiIHk9Ii02IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgcng9IjIiIGZpbGw9IiNmNmNhYjIiLz48L2c+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSIxMjAwIiBoZWlnaHQ9Ijk3NiIgZmlsbD0iI2Y3ZjZlZSIvPgogIDx0ZXh0IGNsYXNzPSJtaWNybyBzdWIiIHg9IjU2IiB5PSI1MSI+QUlMQULjgIAv44CA5bCP5pyo54uX44CAL+OAgOmprOi+vuS+m+eUteaguOWvueWNoTwvdGV4dD4KICA8dGV4dCBjbGFzcz0idGl0bGUiIHg9IjU0IiB5PSIxMTMiPuW3pui+uSAzLjNW77yM5Y+z6L65IDVWPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzdWIiIHg9IjU2IiB5PSIxNTUiPue7tOWIm+aipuW3peWOgueUtea6kOaooeWdlyDCtyDmraPpnaLnpLrmhI8gwrcgVHlwZS1DIOWPo+acneWPs++8jOe6ouiJsuaMiemSrumdoOS4izwvdGV4dD4KCiAgPHJlY3QgeD0iNTUiIHk9IjE5MiIgd2lkdGg9IjEwOTAiIGhlaWdodD0iMzQ2IiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI2M5ZDhjYSIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24gY2VudGVyIiB4PSIzODAiIHk9IjIzNyI+5bem57uEIMK3IDMuM1Y8L3RleHQ+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24gY2VudGVyIiB4PSI3MjUiIHk9IjIzNyIgc3R5bGU9ImZpbGw6IzlhM2UyNiI+5Y+z57uEIMK3IDVWPC90ZXh0PgogIDxyZWN0IHg9IjE1MSIgeT0iMjU5IiB3aWR0aD0iODg1IiBoZWlnaHQ9IjI0MSIgcng9IjE0IiBmaWxsPSIjMjgyZTM4IiBzdHJva2U9IiMxNzFkMjIiIHN0cm9rZS13aWR0aD0iNCIvPgogIDxyZWN0IHg9IjIzMyIgeT0iMjgwIiB3aWR0aD0iMzY4IiBoZWlnaHQ9IjEwOCIgcng9IjgiIGZpbGw9IiMzNjNlNDkiIHN0cm9rZT0iI2ExYjNhZiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHJlY3QgeD0iNjE0IiB5PSIyODAiIHdpZHRoPSIzNDUiIGhlaWdodD0iMTA4IiByeD0iOCIgZmlsbD0iIzM2M2U0OSIgc3Ryb2tlPSIjZjdiNjVmIiBzdHJva2Utd2lkdGg9IjMiLz4KICA8dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iMTc0IiB5PSIzMTgiPkdORDwvdGV4dD48dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iMTc0IiB5PSIzNjUiPjNWMzwvdGV4dD4KICA8dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iOTA2IiB5PSIzMTgiPkdORDwvdGV4dD48dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iOTA5IiB5PSIzNjUiPjVWPC90ZXh0PgogIDxnPgogICAgPHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSIyNzIiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iMzI0IiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9IjM3NiIgeT0iMzExIi8+PHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSI0MjgiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iNDgwIiB5PSIzMTEiLz4KICAgIDx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjI3MiIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iMzI0IiB5PSIzNTgiLz48dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSIzNzYiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjQyOCIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iNDgwIiB5PSIzNTgiLz4KICAgIDx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iNjQ0IiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9IjY5NiIgeT0iMzExIi8+PHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSI3NDgiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iODAwIiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9Ijg1MiIgeT0iMzExIi8+CiAgICA8dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSI2NDQiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjY5NiIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iNzQ4IiB5PSIzNTgiLz48dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSI4MDAiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9Ijg1MiIgeT0iMzU4Ii8+CiAgPC9nPgogIDx0ZXh0IGNsYXNzPSJsaWdodCBzbWFsbCIgeD0iMTgyIiB5PSI0MjciPuS4iuaOkum7keiJsu+8mkdOROOAgO+8j+OAgOS4i+aOkue6ouiJsu+8mueUteWOi+ato+aegTwvdGV4dD4KICA8cmVjdCB4PSI2MzMiIHk9IjQ0OSIgd2lkdGg9IjY3IiBoZWlnaHQ9IjMxIiByeD0iNiIgZmlsbD0iIzk5OWJhMiIvPjxyZWN0IHg9IjY0NCIgeT0iNDU3IiB3aWR0aD0iNDUiIGhlaWdodD0iMTUiIHJ4PSIzIiBmaWxsPSIjZDIzZDM4Ii8+CiAgPHRleHQgY2xhc3M9ImxpZ2h0IHNtYWxsIiB4PSI3MTQiIHk9IjQ3MyI+57qi6Imy5oyJ6ZKuPC90ZXh0PgogIDxyZWN0IHg9Ijk3NCIgeT0iNDA3IiB3aWR0aD0iNzIiIGhlaWdodD0iNTMiIHJ4PSI5IiBmaWxsPSIjYWFiM2JjIiBzdHJva2U9IiM1MDU1NWQiIHN0cm9rZS13aWR0aD0iMiIvPgogIDx0ZXh0IGNsYXNzPSJsaWdodCBtaWNybyIgeD0iODkxIiB5PSI0MzkiPlR5cGUtQzwvdGV4dD48dGV4dCBjbGFzcz0ibWljcm8gc3ViIiB4PSI4NTgiIHk9IjUyNCI+5Y+z5L6nIFR5cGUtQ++8muWFheeUtei+k+WFpe+8jOS4jeaOpei0n+i9vTwvdGV4dD4KCiAgPHJlY3QgeD0iNTUiIHk9IjU2MiIgd2lkdGg9IjEwOTAiIGhlaWdodD0iMjE4IiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI2M5ZDhjYSIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24iIHg9Ijc4IiB5PSI2MDQiPue7memprOi+vumpseWKqOadv+S+m+eUtSDCtyDop4TmoLznoa7orqTlkI7lho3mjqU8L3RleHQ+CiAgPHRleHQgY2xhc3M9InBpbnRleHQiIHg9IjgwIiB5PSI2NTciIHN0eWxlPSJmaWxsOiM5YTNlMjYiPuWPs+e7hOS4i+aOkiA1VjwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiNiOTUxMzQiIGQ9Ik0yNzAgNjQ5SDQyNSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI0NTAiIHk9IjY1NyI+TDkxMTBTIFZDQzwvdGV4dD4KICA8dGV4dCBjbGFzcz0icGludGV4dCIgeD0iODAiIHk9IjcxMyI+5Y+z57uE5LiK5o6SIEdORDwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiM1NTY5NzIiIGQ9Ik0yNzAgNzA1SDQyNSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI0NTAiIHk9IjcxMyI+TDkxMTBTIEdORDwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiM1NTY5NzIiIGQ9Ik02MzUgNzA1SDc1NSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI3ODMiIHk9IjcxMyI+UzMgR05E77yI5YWx5Zyw77yJPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzbWFsbCBzdWIiIHg9IjgwIiB5PSI3NTMiPuacrOasoeW3pue7hCAzVjMg55WZ56m677ybUzMg5ZKM6Z+z6aKR5p2/57un57ut55SoIFVTQiDkvpvnlLXvvIzkuKTovrnnmoQgNVYg5LiN5LqS6L+e44CCPC90ZXh0PgoKICA8cmVjdCB4PSI1NSIgeT0iODAzIiB3aWR0aD0iMTA5MCIgaGVpZ2h0PSIxMTMiIHJ4PSIxNiIgZmlsbD0iI2ZmZWZjZSIvPgogIDx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI3OCIgeT0iODQwIj7lhYjnoa7orqTmnoHmgKfvvIzlho3noa7orqTog73luKbnlLXmnLrvvJvnhafniYflj6rnoa7orqTkuobmjpLpkojmoIfor4bjgII8L3RleHQ+CiAgPHRleHQgY2xhc3M9InNtYWxsIiB4PSI3OCIgeT0iODcyIj7mqKHlnZfnqbrovb3ml7bvvIzlpKfkurrnlKjnm7TmtYHnlLXljovmoaPmoLjlr7nlj7Pnu4TnuqYgKzVW44CC55S15py66aKd5a6a55S15Y6L44CB5ZCv5Yqo55S15rWB5ZKM5qih5Z2X6L6T5Ye66IO95Yqb5pyq5qC45a+55YmN77yMPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzbWFsbCIgeD0iNzgiIHk9IjkwMCI+5YWI5LiN5o6l6amx5Yqo5p2/IFZDQ+OAgeS4jeaPkueUteacuu+8m+esrOS4gOasoeW4pueUteacuueCueWKqOS8mOWFiOeUqOWQiOmAgueahOmZkOa1geeUtea6kOOAgjwvdGV4dD4KICA8dGV4dCBjbGFzcz0ibWljcm8gc3ViIiB4PSI1NSIgeT0iOTUwIj4yMDI2LTEyLTIw44CAL+OAgOaMieaPkOS+m+eahOato+mdoueFp+eJh+e7mOWItuOAgMK344CA56S65oSP5Zu+5LiN5piv5bim6L296aqM5pS26K6w5b2VPC90ZXh0Pgo8L3N2Zz4K" width="1200" height="976" alt="模块正面排针图：左右上排为地，下排左边 3.3V、右边 5V。右侧的 Type-C 是充电输入。"><figcaption>空载测得约 +5V 只确认电压和极性，不代表能带电机。首次带电机点动优先用符合规格的独立限流电源。</figcaption></figure>
+  <p class="route"><strong>台架分开供电：</strong>S3 及音频板用 USB 侧供电，马达驱动用独立电源；只共地，<strong>两边的 5V 不互连</strong>。若用采购模块的 5V 带马达，先确认电机额定电压、启动电流和模块输出能力。左组 3.3V 不接。</p>
+</section>
+
+<section id="motor" class="paper-start" aria-labelledby="motor-title">
+  <h2 id="motor-title"><span class="num">03</span>连马达小板，先不插马达</h2>
+  <p class="intro">先按端口丝印找线，再空载检查。第一次装马达时不要直接落地试走。</p>
+  <div class="sheet">
+    <table>
+      <caption>从哪儿接到哪儿</caption>
+      <thead><tr><th scope="col">来线</th><th scope="col">接到</th><th scope="col">注意事项</th></tr></thead>
+      <tbody>
+        <tr><td>S3 <code>GPIO47</code>（H2-16）</td><td>L9110S <code>INA</code></td><td>单向点动，最长 1 秒</td></tr>
+        <tr><td>S3 <code>GPIO21</code>（H2-17）</td><td>L9110S <code>INB</code></td><td>此版保持低电平</td></tr>
+        <tr><td>S3 <code>GND</code>（H2-20）</td><td>L9110S <code>GND</code></td><td>同时连马达电源负极；主板只作共地参考</td></tr>
+        <tr><td>马达独立电源正极</td><td>L9110S <code>VCC</code></td><td>采购模块右组 5V 待核对带载后使用</td></tr>
+        <tr><td>TT 马达的两针插头</td><td>驱动板同一通道的两针马达输出</td><td>先留空；两根马达线都不接系统 GND</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="sheet check">
+    <h3>大人检查三次，孩子再看马达转</h3>
+    <ol>
+      <li><strong>不插马达：</strong>确认 INA、INB 都有可靠下拉；用仪表检查上电、复位和停止时两路为低，松手、断连或超时能停止。</li>
+      <li><strong>准备遥控：</strong>等已配对的遥控器连接后，按住板上 BOOT 满 5 秒、不到 9 秒松开，进入 15 秒窗口。先按一下左键并松开，再短按 ↑。</li>
+      <li><strong>断电插马达：</strong>固定好外壳，让轴悬空，再通电短按 ↑，确认松手就停。这个版本不支持倒车、转向或调速。</li>
+    </ol>
+  </div>
+</section>
+
+<section id="frame" class="paper-start" aria-labelledby="frame-title">
+  <h2 id="frame-title"><span class="num">04</span>把马达、板卡和喇叭固定到木架</h2>
+  <p class="intro">马达台架点动通过后才装木架。下面画的是装配关系，不是孔位尺寸图；左右腿和连杆方向以你的实物套件图为准。</p>
+  <figure class="sheet">
+    <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" role="img" aria-labelledby="frame-diagram-title frame-diagram-desc">
+      <title id="frame-diagram-title">木架、板卡、马达和腿的位置示意</title><desc id="frame-diagram-desc">驱动板、音频板和主板使用绝缘垫柱，喇叭固定外圈，马达固定在底盘上。转轴和连杆在侧面；走线从固定点绕开它们。电源固定在低处，开关朝外。架空底盘后脚不碰桌面。</desc>
+      <rect width="960" height="395" rx="18" fill="#f5f3ea"/>
+      <g stroke="#784f30" stroke-width="3" fill="#bc8d61" opacity=".64"><rect x="303" y="225" width="26" height="70" rx="5" transform="rotate(11 315 233)"/><rect x="530" y="225" width="26" height="70" rx="5" transform="rotate(-11 542 233)"/></g>
+      <g stroke="#80522f" stroke-width="3" fill="#ddad75"><rect x="264" y="205" width="367" height="29" rx="7"/><rect x="559" y="145" width="47" height="63" rx="7"/><rect x="557" y="121" width="127" height="55" rx="13"/><rect x="657" y="146" width="55" height="29" rx="10"/><rect x="572" y="123" width="24" height="40" rx="6" fill="#905a37"/><circle cx="645" cy="143" r="4" fill="#233f35"/><rect x="274" y="233" width="31" height="80" rx="7" transform="rotate(10 292 238)"/><rect x="567" y="231" width="30" height="79" rx="7" transform="rotate(-10 581 236)"/><path d="M281 277H585" stroke-width="11"/><circle cx="290" cy="233" r="8" fill="#f1dca7"/><circle cx="581" cy="233" r="8" fill="#f1dca7"/></g>
+      <g stroke="#274539" stroke-width="3"><rect x="316" y="163" width="65" height="32" rx="5" fill="#5f947f"/><rect x="396" y="165" width="53" height="30" rx="5" fill="#4b637c"/><rect x="460" y="152" width="72" height="42" rx="8" fill="#ebb74d"/><rect x="369" y="234" width="103" height="29" rx="6" fill="#666b77"/><circle cx="270" cy="180" r="20" fill="#454f4c"/><circle cx="270" cy="180" r="12" fill="#b1baa9"/><rect x="333" y="124" width="49" height="26" rx="5" fill="#8d70a3"/><path d="M306 190C314 141 429 138 465 164" fill="none" stroke="#267761" stroke-width="4" stroke-dasharray="7 5"/></g>
+      <path d="M211 345H733" stroke="#b7b5a4" stroke-width="3" stroke-dasharray="10 6"/><path d="M327 344L354 260 M530 344L505 260" stroke="#8c9b9a" stroke-width="8" opacity=".67"/>
+      <g fill="none" stroke="#58715e" stroke-width="2.5"><path d="M174 93H313L354 161"/><path d="M721 91H559L504 149"/><path d="M190 273H247L278 276"/><path d="M722 263H631L477 249"/><path d="M709 327H619L531 342"/></g>
+      <g style="font:700 22px system-ui,'PingFang SC',sans-serif;fill:#20372f"><text x="24" y="90">板卡上垫柱</text><text x="24" y="119">线固定在内侧</text><text x="725" y="90">固定马达外壳</text><text x="24" y="272">腿和连杆</text><text x="24" y="300">活动时不能碰线</text><text x="730" y="263">电源固定在低处</text><text x="730" y="292">开关留在外面</text><text x="715" y="333">架空测试</text></g>
+    </svg>
+    <figcaption>先断电检查连杆不卡、线束不夹。S3、驱动板、音频板下留绝缘间隔；喇叭固定外圈，麦克风孔露出来。先不落地，装好后看第 06 步。</figcaption>
+  </figure>
+</section>
+
+<section id="audio" class="paper-start voice" aria-labelledby="audio-title">
+  <h2 id="audio-title"><span class="num">05</span>接齐音频板七根线</h2>
+  <p class="intro">同一套整机接线，音频板用 LMD2718＋NS4168 组合板。接线时全机断电，存储卡槽留空。</p>
+  <p class="route"><strong>别混接两根数据线：</strong><code>SDA → GPIO38</code> 是喇叭播放，<code>DATA → GPIO14</code> 是麦克风收音。<code>VCC → S3 5V</code> 只适用于这款组合板。</p>
+  <figure class="sheet">
+    <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" role="img" aria-labelledby="sound-diagram-title sound-diagram-desc">
+      <title id="sound-diagram-title">音频板七针正面示意</title><desc id="sound-diagram-desc">左侧由上至下为 LRCLK 接 GPIO1、BCLK 接 GPIO41、SDA 接 GPIO38、DATA 接 GPIO14、CLK 接 GPIO42、VCC 接主板 5V、GND 共地。右侧白色插座接喇叭。</desc>
+      <rect width="960" height="380" rx="16" fill="#f2edf5"/><rect x="454" y="34" width="351" height="317" rx="17" fill="#292733"/>
+      <rect x="642" y="91" width="82" height="65" rx="6" fill="#17161e" stroke="#818089" stroke-width="2"/><circle cx="749" cy="118" r="18" fill="#c5c6c6"/><circle cx="749" cy="118" r="3" fill="#16171a"/>
+      <rect x="751" y="224" width="56" height="72" rx="7" fill="#fff6df"/><path d="M771 245H798 M771 276H798" stroke="#98876f" stroke-width="7"/>
+      <path d="M806 245H890 M806 276H890" stroke="#806344" stroke-width="3"/><text x="825" y="214" style="font:700 22px system-ui,'PingFang SC',sans-serif;fill:#654526">喇叭</text>
+      <g style="font:700 23px system-ui,'PingFang SC',sans-serif">
+        <text x="42" y="46" fill="#20372f">S3 主板</text><text x="484" y="62" fill="#fff7e8">音频板正面</text>
+        <g fill="#53396e"><text x="151" y="100">GPIO1</text><text x="151" y="138">GPIO41</text><text x="151" y="176">GPIO38</text></g>
+        <g fill="#1b6555"><text x="151" y="214">GPIO14</text><text x="151" y="252">GPIO42</text></g>
+        <text x="151" y="290" fill="#9c421f">S3 5V</text><text x="151" y="328" fill="#455861">GND</text>
+        <g fill="#fff7e8"><text x="508" y="100">LRCLK</text><text x="508" y="138">BCLK</text><text x="508" y="176" fill="#ffe0a1">SDA</text><text x="508" y="214">DATA</text><text x="508" y="252">CLK</text><text x="508" y="290" fill="#ffe0a1">VCC</text><text x="508" y="328">GND</text></g>
+      </g>
+      <path d="M280 92H476 M280 130H476 M280 168H476" stroke="#76519a" stroke-width="4"/><path d="M280 206H476 M280 244H476" stroke="#208373" stroke-width="4"/><path d="M280 282H476" stroke="#ad4b27" stroke-width="4"/><path d="M280 320H476" stroke="#53656d" stroke-width="4"/>
+      <g fill="#24232b" stroke="#e9dac3" stroke-width="3"><circle cx="477" cy="92" r="8"/><circle cx="477" cy="130" r="8"/><circle cx="477" cy="168" r="8"/><circle cx="477" cy="206" r="8"/><circle cx="477" cy="244" r="8"/><circle cx="477" cy="282" r="8"/><circle cx="477" cy="320" r="8"/></g>
+    </svg>
+    <figcaption>让板上的文字朝自己、白色插座朝右，按左侧从上到下找七个口。喇叭两根线都只接白色两针座，不接系统 GND。</figcaption>
+  </figure>
+  <div class="sheet check">
+    <table>
+      <caption>按音频板正面从上到下核对</caption>
+      <thead><tr><th scope="col">音频板</th><th scope="col">S3</th><th scope="col">作用</th></tr></thead>
+      <tbody>
+        <tr><td><code>LRCLK</code></td><td><code>GPIO1</code>（H2-3）</td><td>播放时钟</td></tr>
+        <tr><td><code>BCLK</code></td><td><code>GPIO41</code>（H2-6）</td><td>播放时钟</td></tr>
+        <tr><td><strong><code>SDA</code></strong></td><td><strong><code>GPIO38</code></strong>（H2-9）</td><td>播放数据，不能漏接</td></tr>
+        <tr><td><code>DATA</code></td><td><code>GPIO14</code>（H1-19）</td><td>麦克风数据</td></tr>
+        <tr><td><code>CLK</code></td><td><code>GPIO42</code>（H2-5）</td><td>麦克风时钟</td></tr>
+        <tr><td><strong><code>VCC</code></strong></td><td><strong><code>5V</code></strong>（H1-20）</td><td>组合板供电</td></tr>
+        <tr><td><code>GND</code></td><td><code>GND</code>（H2-20）</td><td>共地</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="verify" class="paper-start" aria-labelledby="verify-title">
+  <h2 id="verify-title"><span class="num">06</span>同一套接线，分步通电检查</h2>
+  <div class="sheet check">
+    <ol>
+      <li><strong>先听声音：</strong>马达电源保持关闭，只给主板和音频板通电。说「小白小白」，看能不能听到「我在」；等播完几秒再说一次。USB 直触发「我在」已实机听到，语音唤醒须另验。</li>
+      <li><strong>再看马达：</strong>断电后复核马达供电，装上已通过台架点动的马达，再架空小狗。通电、解锁遥控，短按 ↑、松手，确认腿能动、松手能停且线束不夹。</li>
+      <li><strong>最后一起检查：</strong>确认两路电源只共地、5V 不相连，再检查整机走路、停机和播音是否互相影响；电源带载与整机联调尚待现场验证。都正常再断电移到平地做短试。</li>
+    </ol>
+  </div>
+  <p class="route">上电就转、松手不停、卡住、异常发热、掉压重启或声音异常：立即关掉两路电源，再查线，不继续按遥控器。</p>
+</section>
+<footer><a href="#top">回到顶部 ↑</a><p>按照这台小木狗的板卡丝印绘制。音频直播放验证不代表整机带载和联调已通过。</p></footer>
+</main></body></html>
