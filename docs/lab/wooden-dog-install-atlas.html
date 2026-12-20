@@ -9,6 +9,9 @@
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 system-ui,"PingFang SC","Noto Sans CJK SC",sans-serif}main{width:min(1120px,100% - 36px);margin-inline:auto;padding:36px 0 60px}h1,h2,h3,p{margin:0}h1{font-size:clamp(38px,7vw,72px);line-height:1.08;letter-spacing:-.04em}h2{font-size:clamp(25px,4.5vw,38px);line-height:1.22}h3{font-size:19px}a{color:var(--green);text-underline-offset:.22em}a:focus-visible{outline:2px solid #ac5e20;outline-offset:4px}header{border-top:6px solid var(--green);padding:24px 4px 0}.eyebrow{margin:0 0 15px;color:var(--green);font-weight:750;letter-spacing:.12em;font-size:14px}.lede{margin:16px 0;color:var(--muted);font-size:clamp(16px,2vw,20px)}nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 22px}nav a{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:5px 11px;font-weight:650;text-decoration:none}.warning{padding:13px 16px;background:var(--warn);border-left:4px solid #aa672b;border-radius:0 8px 8px 0}section{margin-top:34px;scroll-margin-top:16px}section>h2{margin-bottom:9px}.num{display:inline-block;vertical-align:middle;margin-right:10px;text-align:center;border-radius:9px;background:var(--green);color:white;font-size:17px;padding:5px 8px;letter-spacing:.03em}.voice .num{background:var(--purple)}.intro{color:var(--muted);margin-bottom:14px}.sheet{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:clamp(12px,2.6vw,26px)}.sheet+.sheet{margin-top:12px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.grid article{padding:12px 14px;background:#eef3ec;border-radius:9px}.grid article p{margin-top:5px}.route{border-left:4px solid var(--green);padding:9px 14px;background:#eaf2eb;margin:12px 0}.voice .route{background:#f1eaf7;border-color:var(--purple)}figure{margin:0}figure img{display:block;width:100%;height:auto}.drawing{margin-top:12px;padding:0;overflow:hidden}.drawing img{background:#f6f6ef}figcaption{padding:10px 14px;color:var(--muted);font-size:14px}caption{text-align:left;font-weight:750;padding:0 0 7px}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #dce5db;vertical-align:top}th{background:#e9f0e9}tr:last-child td{border-bottom:0}code{font:650 .95em ui-monospace,Menlo,monospace;white-space:nowrap}ol{margin:.5em 0 0;padding-left:1.45em}li+li{margin-top:5px}.seal{font-weight:700;color:var(--green)}.mechanic{display:block;width:100%;height:auto}.check{margin-top:12px}.check h3{margin-bottom:6px}.check ul{margin:0;padding-left:1.2em}footer{margin-top:27px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:14px}footer a{margin-right:12px}
 @media(max-width:600px){main{width:calc(100% - 24px);padding:20px 0 34px}.grid{grid-template-columns:1fr;gap:6px}nav{gap:5px}nav a{padding:4px 7px;font-size:14px}section{margin-top:26px}th,td{padding:6px 5px;font-size:14px}img{max-width:100%}}
 @page{size:A4 portrait;margin:11mm}@media print{body{background:#fff;font-size:11.5pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}main{width:auto;padding:0}header{padding:12px 0 0}h1{font-size:27pt}h2{font-size:19pt}h3{font-size:13pt}.lede{margin:6px 0 10px}nav,.repo-only{display:none}section{margin-top:16px}section.paper-start{break-before:page}.sheet,.warning,figure,.route,tr{break-inside:avoid}.sheet{padding:10px 13px}.drawing{padding:0}.drawing img{max-height:175mm;object-fit:contain}.intro{margin-bottom:8px}.grid{gap:6px}footer{margin-top:12px}}
+.map-note{font:700 18px system-ui,"PingFang SC",sans-serif;fill:#334e41}.map-chip{font:700 18px system-ui,"PingFang SC",sans-serif;fill:#233e33}.map-index{font:650 15px ui-monospace,monospace;fill:#d6dccc}.map-silk{font:700 17px ui-monospace,monospace;fill:#fff7e4}.map-callout{font:700 16px system-ui,"PingFang SC",sans-serif;fill:white}.map-view{padding:12px;overflow:auto}.pin-map{width:100%}.board-note{margin-top:10px;color:var(--muted)}.map-scroll{display:none;font-size:.9em;color:var(--muted);margin:0 0 8px}
+@media(max-width:600px){.map-scroll{display:block}.pin-map{min-width:650px}.map-view:focus-visible{outline:2px solid var(--green);outline-offset:2px}}
+@media print{.pin-map{max-height:156mm} #motor .pin-map{max-height:134mm}.map-view{overflow:visible;break-inside:avoid}}
 </style>
 </head>
 <body><main>
@@ -16,7 +19,7 @@
   <p class="eyebrow">AILAB / 现场图纸 · 2026-12-20</p>
   <h1>小木狗安装图册</h1>
   <p class="lede">一套完整配置：鹿小班 S3 主板、组合音频板和喇叭、L9110S 驱动板和 TT 马达。先看整机总图，再从上往下核对。</p>
-  <nav aria-label="跳到图纸"><a href="#parts">01 整机总图</a><a href="#power">02 电源</a><a href="#motor">03 马达</a><a href="#frame">04 木架</a><a href="#audio">05 音频</a><a href="#verify">06 通电检查</a></nav>
+  <nav aria-label="跳到图纸"><a href="#parts">01 整机</a><a href="#s3">02 S3 针序</a><a href="#power">03 电源</a><a href="#motor">04 驱动板</a><a href="#audio">05 音频板</a><a href="#frame">06 木架</a><a href="#verify">07 通电检查</a></nav>
   <p class="warning"><strong>换线前，先关掉主板和马达的全部电源。</strong>孩子找零件、认端口；大人接线、通电和测试。同一套接线分步检查；马达电源的 5V 不接 S3 的 5V。</p>
 </header>
 
@@ -65,16 +68,110 @@
   </div>
 </section>
 
+<section id="s3" class="paper-start" aria-labelledby="s3-title">
+  <h2 id="s3-title"><span class="num">02</span>鹿小班 S3 · 先对准主板方向</h2>
+  <p class="intro"><strong>元件面向上，银色模组和天线在上，两个 USB 口在下。</strong>左排是 H1，右排是 H2；两排都从天线端第 1 针数到 USB 端第 20 针。示意图加宽了板身以留出标字空间，针脚间的顺序没变。</p>
+  <p class="map-scroll">小屏可在图内左右滑动，查看两排针脚。</p>
+  <figure class="sheet map-view" tabindex="0" aria-label="主板完整针序图，小屏可左右滑动">
+      <svg class="mechanic pin-map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 680" role="img" aria-labelledby="map-all-title map-all-desc">
+      <title id="map-all-title">鹿小班 S3 CAM DC-DC 对照图，左右各 20 针</title><desc id="map-all-desc">从元件面看，天线端朝上，两 USB 口朝下。H1 在左，H2 在右。彩线标出这套机器狗用的针。</desc>
+      <rect width="900" height="680" rx="16" fill="#f1f4ec"/>
+      <defs><g id="s3-physical-board">
+      <rect x="267" y="50" width="366" height="583" rx="19" fill="#25372f"/>
+      <rect x="416" y="31" width="68" height="26" rx="6" fill="#1e2926"/>
+      <text x="450" y="23" class="map-note" text-anchor="middle">天线端</text>
+      <text x="268" y="41" class="map-note" text-anchor="start">左 H1</text>
+      <text x="632" y="41" class="map-note" text-anchor="end">右 H2</text>
+      <path d="M378 99h144v182H378z" fill="#c2cec7" stroke="#17251f" stroke-width="3"/>
+      <rect x="398" y="98" width="103" height="29" fill="#303b37"/>
+      <text x="450" y="177" class="map-chip" text-anchor="middle">ESP32-S3</text>
+      <text x="450" y="207" class="map-chip" text-anchor="middle">CAM · DC-DC</text>
+      <rect x="385" y="367" width="130" height="33" rx="4" fill="#e8d8ab"/>
+      <text x="450" y="390" class="map-chip" text-anchor="middle">相机排线座</text>
+      <rect x="398" y="487" width="43" height="34" rx="6" fill="#bac1b8"/><rect x="459" y="487" width="43" height="34" rx="6" fill="#bac1b8"/>
+      <text x="419" y="474" class="map-silk" text-anchor="middle">RST</text>
+      <text x="480" y="474" class="map-silk" text-anchor="middle">BOOT</text>
+      <rect x="361" y="617" width="77" height="24" rx="5" fill="#bbc7c5"/><rect x="462" y="617" width="77" height="24" rx="5" fill="#bbc7c5"/>
+      <text x="450" y="663" class="map-note" text-anchor="middle">双 USB 口在下 · 看元件面，不看背面</text>
+      <g data-pin="H1-1" data-silk="3V3"><circle cx="283" cy="92" r="6" fill="#dfbd78"/><text x="298" y="98" class="map-index" text-anchor="start">01</text><text x="331" y="98" class="map-silk" text-anchor="start">3V3</text></g>
+      <g data-pin="H1-2" data-silk="EN"><circle cx="283" cy="119" r="6" fill="#dfbd78"/><text x="298" y="125" class="map-index" text-anchor="start">02</text><text x="331" y="125" class="map-silk" text-anchor="start">EN</text></g>
+      <g data-pin="H1-3" data-silk="IO4"><circle cx="283" cy="146" r="6" fill="#dfbd78"/><text x="298" y="152" class="map-index" text-anchor="start">03</text><text x="331" y="152" class="map-silk" text-anchor="start">IO4</text></g>
+      <g data-pin="H1-4" data-silk="IO5"><circle cx="283" cy="173" r="6" fill="#dfbd78"/><text x="298" y="179" class="map-index" text-anchor="start">04</text><text x="331" y="179" class="map-silk" text-anchor="start">IO5</text></g>
+      <g data-pin="H1-5" data-silk="IO6"><circle cx="283" cy="200" r="6" fill="#dfbd78"/><text x="298" y="206" class="map-index" text-anchor="start">05</text><text x="331" y="206" class="map-silk" text-anchor="start">IO6</text></g>
+      <g data-pin="H1-6" data-silk="IO7"><circle cx="283" cy="227" r="6" fill="#dfbd78"/><text x="298" y="233" class="map-index" text-anchor="start">06</text><text x="331" y="233" class="map-silk" text-anchor="start">IO7</text></g>
+      <g data-pin="H1-7" data-silk="IO15"><circle cx="283" cy="254" r="6" fill="#dfbd78"/><text x="298" y="260" class="map-index" text-anchor="start">07</text><text x="331" y="260" class="map-silk" text-anchor="start">IO15</text></g>
+      <g data-pin="H1-8" data-silk="IO16"><circle cx="283" cy="281" r="6" fill="#dfbd78"/><text x="298" y="287" class="map-index" text-anchor="start">08</text><text x="331" y="287" class="map-silk" text-anchor="start">IO16</text></g>
+      <g data-pin="H1-9" data-silk="IO17"><circle cx="283" cy="308" r="6" fill="#dfbd78"/><text x="298" y="314" class="map-index" text-anchor="start">09</text><text x="331" y="314" class="map-silk" text-anchor="start">IO17</text></g>
+      <g data-pin="H1-10" data-silk="IO18"><circle cx="283" cy="335" r="6" fill="#dfbd78"/><text x="298" y="341" class="map-index" text-anchor="start">10</text><text x="331" y="341" class="map-silk" text-anchor="start">IO18</text></g>
+      <g data-pin="H1-11" data-silk="IO8"><circle cx="283" cy="362" r="6" fill="#dfbd78"/><text x="298" y="368" class="map-index" text-anchor="start">11</text><text x="331" y="368" class="map-silk" text-anchor="start">IO8</text></g>
+      <g data-pin="H1-12" data-silk="IO3"><circle cx="283" cy="389" r="6" fill="#dfbd78"/><text x="298" y="395" class="map-index" text-anchor="start">12</text><text x="331" y="395" class="map-silk" text-anchor="start">IO3</text></g>
+      <g data-pin="H1-13" data-silk="IO46"><circle cx="283" cy="416" r="6" fill="#dfbd78"/><text x="298" y="422" class="map-index" text-anchor="start">13</text><text x="331" y="422" class="map-silk" text-anchor="start">IO46</text></g>
+      <g data-pin="H1-14" data-silk="IO9"><circle cx="283" cy="443" r="6" fill="#dfbd78"/><text x="298" y="449" class="map-index" text-anchor="start">14</text><text x="331" y="449" class="map-silk" text-anchor="start">IO9</text></g>
+      <g data-pin="H1-15" data-silk="IO10"><circle cx="283" cy="470" r="6" fill="#dfbd78"/><text x="298" y="476" class="map-index" text-anchor="start">15</text><text x="331" y="476" class="map-silk" text-anchor="start">IO10</text></g>
+      <g data-pin="H1-16" data-silk="IO11"><circle cx="283" cy="497" r="6" fill="#dfbd78"/><text x="298" y="503" class="map-index" text-anchor="start">16</text><text x="331" y="503" class="map-silk" text-anchor="start">IO11</text></g>
+      <g data-pin="H1-17" data-silk="IO12"><circle cx="283" cy="524" r="6" fill="#dfbd78"/><text x="298" y="530" class="map-index" text-anchor="start">17</text><text x="331" y="530" class="map-silk" text-anchor="start">IO12</text></g>
+      <g data-pin="H1-18" data-silk="IO13"><circle cx="283" cy="551" r="6" fill="#dfbd78"/><text x="298" y="557" class="map-index" text-anchor="start">18</text><text x="331" y="557" class="map-silk" text-anchor="start">IO13</text></g>
+      <g data-pin="H1-19" data-silk="IO14"><circle cx="283" cy="578" r="6" fill="#dfbd78"/><text x="298" y="584" class="map-index" text-anchor="start">19</text><text x="331" y="584" class="map-silk" text-anchor="start">IO14</text></g>
+      <g data-pin="H1-20" data-silk="5V_IN"><circle cx="283" cy="605" r="6" fill="#dfbd78"/><text x="298" y="611" class="map-index" text-anchor="start">20</text><text x="331" y="611" class="map-silk" text-anchor="start">5V_IN</text></g>
+      <g data-pin="H2-1" data-silk="TX"><circle cx="617" cy="92" r="6" fill="#dfbd78"/><text x="602" y="98" class="map-index" text-anchor="end">01</text><text x="569" y="98" class="map-silk" text-anchor="end">TX</text></g>
+      <g data-pin="H2-2" data-silk="RX"><circle cx="617" cy="119" r="6" fill="#dfbd78"/><text x="602" y="125" class="map-index" text-anchor="end">02</text><text x="569" y="125" class="map-silk" text-anchor="end">RX</text></g>
+      <g data-pin="H2-3" data-silk="IO1"><circle cx="617" cy="146" r="6" fill="#dfbd78"/><text x="602" y="152" class="map-index" text-anchor="end">03</text><text x="569" y="152" class="map-silk" text-anchor="end">IO1</text></g>
+      <g data-pin="H2-4" data-silk="IO2"><circle cx="617" cy="173" r="6" fill="#dfbd78"/><text x="602" y="179" class="map-index" text-anchor="end">04</text><text x="569" y="179" class="map-silk" text-anchor="end">IO2</text></g>
+      <g data-pin="H2-5" data-silk="IO42"><circle cx="617" cy="200" r="6" fill="#dfbd78"/><text x="602" y="206" class="map-index" text-anchor="end">05</text><text x="569" y="206" class="map-silk" text-anchor="end">IO42</text></g>
+      <g data-pin="H2-6" data-silk="IO41"><circle cx="617" cy="227" r="6" fill="#dfbd78"/><text x="602" y="233" class="map-index" text-anchor="end">06</text><text x="569" y="233" class="map-silk" text-anchor="end">IO41</text></g>
+      <g data-pin="H2-7" data-silk="IO40"><circle cx="617" cy="254" r="6" fill="#dfbd78"/><text x="602" y="260" class="map-index" text-anchor="end">07</text><text x="569" y="260" class="map-silk" text-anchor="end">IO40</text></g>
+      <g data-pin="H2-8" data-silk="IO39"><circle cx="617" cy="281" r="6" fill="#dfbd78"/><text x="602" y="287" class="map-index" text-anchor="end">08</text><text x="569" y="287" class="map-silk" text-anchor="end">IO39</text></g>
+      <g data-pin="H2-9" data-silk="IO38"><circle cx="617" cy="308" r="6" fill="#dfbd78"/><text x="602" y="314" class="map-index" text-anchor="end">09</text><text x="569" y="314" class="map-silk" text-anchor="end">IO38</text></g>
+      <g data-pin="H2-10" data-silk="IO37"><circle cx="617" cy="335" r="6" fill="#dfbd78"/><text x="602" y="341" class="map-index" text-anchor="end">10</text><text x="569" y="341" class="map-silk" text-anchor="end">IO37</text></g>
+      <g data-pin="H2-11" data-silk="IO36"><circle cx="617" cy="362" r="6" fill="#dfbd78"/><text x="602" y="368" class="map-index" text-anchor="end">11</text><text x="569" y="368" class="map-silk" text-anchor="end">IO36</text></g>
+      <g data-pin="H2-12" data-silk="IO35"><circle cx="617" cy="389" r="6" fill="#dfbd78"/><text x="602" y="395" class="map-index" text-anchor="end">12</text><text x="569" y="395" class="map-silk" text-anchor="end">IO35</text></g>
+      <g data-pin="H2-13" data-silk="IO0"><circle cx="617" cy="416" r="6" fill="#dfbd78"/><text x="602" y="422" class="map-index" text-anchor="end">13</text><text x="569" y="422" class="map-silk" text-anchor="end">IO0</text></g>
+      <g data-pin="H2-14" data-silk="IO45"><circle cx="617" cy="443" r="6" fill="#dfbd78"/><text x="602" y="449" class="map-index" text-anchor="end">14</text><text x="569" y="449" class="map-silk" text-anchor="end">IO45</text></g>
+      <g data-pin="H2-15" data-silk="IO48"><circle cx="617" cy="470" r="6" fill="#dfbd78"/><text x="602" y="476" class="map-index" text-anchor="end">15</text><text x="569" y="476" class="map-silk" text-anchor="end">IO48</text></g>
+      <g data-pin="H2-16" data-silk="IO47"><circle cx="617" cy="497" r="6" fill="#dfbd78"/><text x="602" y="503" class="map-index" text-anchor="end">16</text><text x="569" y="503" class="map-silk" text-anchor="end">IO47</text></g>
+      <g data-pin="H2-17" data-silk="IO21"><circle cx="617" cy="524" r="6" fill="#dfbd78"/><text x="602" y="530" class="map-index" text-anchor="end">17</text><text x="569" y="530" class="map-silk" text-anchor="end">IO21</text></g>
+      <g data-pin="H2-18" data-silk="IO20"><circle cx="617" cy="551" r="6" fill="#dfbd78"/><text x="602" y="557" class="map-index" text-anchor="end">18</text><text x="569" y="557" class="map-silk" text-anchor="end">IO20</text></g>
+      <g data-pin="H2-19" data-silk="IO19"><circle cx="617" cy="578" r="6" fill="#dfbd78"/><text x="602" y="584" class="map-index" text-anchor="end">19</text><text x="569" y="584" class="map-silk" text-anchor="end">IO19</text></g>
+      <g data-pin="H2-20" data-silk="GND"><rect x="611" y="599" width="12" height="12" rx="1" fill="#dfbd78"/><text x="602" y="611" class="map-index" text-anchor="end">20</text><text x="569" y="611" class="map-silk" text-anchor="end">GND</text></g>
+      </g></defs>
+      <use href="#s3-physical-board"/>
+      <g data-route="H1-19" aria-label="H1-19 接 音频 DATA"><path d="M283 578H195" stroke="#65458b" stroke-width="4"/><circle cx="283" cy="578" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="12" y="566" width="179" height="24" rx="5" fill="#65458b"/><text x="19" y="584" class="map-callout" text-anchor="start">音频 DATA</text></g>
+      <g data-route="H1-20" aria-label="H1-20 接 音频 VCC"><path d="M283 605H195" stroke="#9f4423" stroke-width="4"/><circle cx="283" cy="605" r="8" fill="#fff" stroke="#9f4423" stroke-width="4"/><rect x="12" y="593" width="179" height="24" rx="5" fill="#9f4423"/><text x="19" y="611" class="map-callout" text-anchor="start">音频 VCC</text></g>
+      <g data-route="H2-3" aria-label="H2-3 接 音频 LRCLK"><path d="M617 146H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="146" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="134" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="152" class="map-callout" text-anchor="start">音频 LRCLK</text></g>
+      <g data-route="H2-5" aria-label="H2-5 接 音频 CLK"><path d="M617 200H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="200" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="188" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="206" class="map-callout" text-anchor="start">音频 CLK</text></g>
+      <g data-route="H2-6" aria-label="H2-6 接 音频 BCLK"><path d="M617 227H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="227" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="215" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="233" class="map-callout" text-anchor="start">音频 BCLK</text></g>
+      <g data-route="H2-9" aria-label="H2-9 接 音频 SDA"><path d="M617 308H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="308" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="296" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="314" class="map-callout" text-anchor="start">音频 SDA</text></g>
+      <g data-route="H2-16" aria-label="H2-16 接 驱动 INA"><path d="M617 497H695" stroke="#285b82" stroke-width="4"/><circle cx="617" cy="497" r="8" fill="#fff" stroke="#285b82" stroke-width="4"/><rect x="696" y="485" width="192" height="24" rx="5" fill="#285b82"/><text x="703" y="503" class="map-callout" text-anchor="start">驱动 INA</text></g>
+      <g data-route="H2-17" aria-label="H2-17 接 驱动 INB"><path d="M617 524H695" stroke="#285b82" stroke-width="4"/><circle cx="617" cy="524" r="8" fill="#fff" stroke="#285b82" stroke-width="4"/><rect x="696" y="512" width="192" height="24" rx="5" fill="#285b82"/><text x="703" y="530" class="map-callout" text-anchor="start">驱动 INB</text></g>
+      <g data-route="H2-20" aria-label="H2-20 接共地点"><path d="M617 605H695" stroke="#4b6168" stroke-width="4"/><circle cx="617" cy="605" r="8" fill="#fff" stroke="#4b6168" stroke-width="4"/><rect x="696" y="593" width="192" height="24" rx="5" fill="#4b6168"/><text x="703" y="611" class="map-callout" text-anchor="start">接共地点</text></g>
+      </svg>
+    <figcaption>未画彩线的口不接；主板供电用原生 USB1（USB-OTG）。<code>H1-20</code> 在原理图标 <code>5V_IN</code>、板上标 <code>5V</code>，USB 供电时用它给音频组合板取电，不接马达电源。</figcaption>
+  </figure>
+  <p class="board-note">针序和实物朝向依据鹿小班的 <a href="https://www.xinlucity.com/?s=resourcedetail/index/id/555.html">ESP32-S3 CAM 板卡资料</a>及 <a href="https://testxinlu.oss-cn-beijing.aliyuncs.com/static/upload/file/warehouse/2026/11/09/1794186803420280.pdf">DC-DC 版原理图</a>交叉核对。先认板上丝印，别把背面朝上接。</p>
+</section>
+
 <section id="power" class="paper-start" aria-labelledby="power-title">
-  <h2 id="power-title"><span class="num">02</span>先认电源：左 3.3V，右 5V</h2>
+  <h2 id="power-title"><span class="num">03</span>先认电源：左 3.3V，右 5V</h2>
   <p class="intro">正面朝自己，Type-C 在右、红色按钮靠下。两组上排黑色都是 <code>GND</code>；下排红色左组 <code>3V3</code>、右组 <code>5V</code>。</p>
   <figure class="sheet drawing"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAwIiBoZWlnaHQ9Ijk3NiIgdmlld0JveD0iMCAwIDEyMDAgOTc2IiByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyIgeG1sOmxhbmc9InpoLUNOIj4KICA8dGl0bGUgaWQ9InRpdGxlIj7lsI/mnKjni5fnmoTnlLXmupDmqKHlnZfvvJrlt6bovrkgMy4zVu+8jOWPs+i+uSA1VjwvdGl0bGU+CiAgPGRlc2MgaWQ9ImRlc2MiPuS+neeFp+eUqOaIt+ato+mdoueFp+eJh++8jFR5cGUtQyDmnJ3lj7PjgIHnuqLoibLmjInpkq7pnaDkuIvjgILkuIrmlrnkuKTnu4TmjpLpkojnmoTkuIrmjpLpu5HoibLlnYfmoIcgR05E77yb5LiL5o6S57qi6Imy5bem57uE5qCHIDNWM++8jOWPs+e7hOaghyA1VuOAgumqjOivgeW4pui9veiDveWKm+WQju+8jOWPs+e7hCA1ViDlj6/kvpsgTDkxMTBTIFZDQ++8jOWPs+e7hCBHTkQg5o6l6amx5Yqo5p2/IEdORCDlubbkuI4gUzMg5YWx5Zyw77yb55S15py65LiOIFMzIOeahCA1ViDkuI3nm7jov57jgII8L2Rlc2M+CiAgPHN0eWxlPgogICAgdGV4dCB7IGZvbnQtZmFtaWx5OiAiUGluZ0ZhbmcgU0MiLCAiTm90byBTYW5zIENKSyBTQyIsIHN5c3RlbS11aSwgc2Fucy1zZXJpZjsgZmlsbDogIzE5MzYyOTsgZm9udC1zaXplOiAyNHB4IH0KICAgIC50aXRsZSB7IGZvbnQtc2l6ZTogNDdweDsgZm9udC13ZWlnaHQ6IDgwMCB9IC5zdWIgeyBmaWxsOiAjNGM2NTVhIH0gLnNlY3Rpb24geyBmb250LXNpemU6IDI3cHg7IGZvbnQtd2VpZ2h0OiA3NjAgfQogICAgLnNtYWxsIHsgZm9udC1zaXplOiAxOXB4IH0gLm1pY3JvIHsgZm9udC1zaXplOiAxNnB4IH0gLmxpZ2h0IHsgZmlsbDogI2ZmZjdlOCB9IC5jZW50ZXIgeyB0ZXh0LWFuY2hvcjogbWlkZGxlIH0KICAgIC5waW50ZXh0IHsgZm9udC1zaXplOiAyMXB4OyBmb250LXdlaWdodDogNzQwIH0gLnN0cm9rZSB7IGZpbGw6IG5vbmU7IHN0cm9rZS13aWR0aDogNDsgc3Ryb2tlLWxpbmVjYXA6IHJvdW5kOyBzdHJva2UtbGluZWpvaW46IHJvdW5kIH0KICA8L3N0eWxlPgogIDxkZWZzPgogICAgPGcgaWQ9InBpbi1ibGFjayI+PHJlY3QgeD0iLTE1IiB5PSItMTUiIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCIgcng9IjUiIGZpbGw9IiMxODFiMjMiIHN0cm9rZT0iIzY2NzI3ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iLTQiIHk9Ii02IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgcng9IjIiIGZpbGw9IiNhY2IyYjMiLz48L2c+CiAgICA8ZyBpZD0icGluLXJlZCI+PHJlY3QgeD0iLTE1IiB5PSItMTUiIHdpZHRoPSIzMCIgaGVpZ2h0PSIzMCIgcng9IjUiIGZpbGw9IiNlMTQ5M2UiIHN0cm9rZT0iI2ZmYTM5NCIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iLTQiIHk9Ii02IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgcng9IjIiIGZpbGw9IiNmNmNhYjIiLz48L2c+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSIxMjAwIiBoZWlnaHQ9Ijk3NiIgZmlsbD0iI2Y3ZjZlZSIvPgogIDx0ZXh0IGNsYXNzPSJtaWNybyBzdWIiIHg9IjU2IiB5PSI1MSI+QUlMQULjgIAv44CA5bCP5pyo54uX44CAL+OAgOmprOi+vuS+m+eUteaguOWvueWNoTwvdGV4dD4KICA8dGV4dCBjbGFzcz0idGl0bGUiIHg9IjU0IiB5PSIxMTMiPuW3pui+uSAzLjNW77yM5Y+z6L65IDVWPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzdWIiIHg9IjU2IiB5PSIxNTUiPue7tOWIm+aipuW3peWOgueUtea6kOaooeWdlyDCtyDmraPpnaLnpLrmhI8gwrcgVHlwZS1DIOWPo+acneWPs++8jOe6ouiJsuaMiemSrumdoOS4izwvdGV4dD4KCiAgPHJlY3QgeD0iNTUiIHk9IjE5MiIgd2lkdGg9IjEwOTAiIGhlaWdodD0iMzQ2IiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI2M5ZDhjYSIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24gY2VudGVyIiB4PSIzODAiIHk9IjIzNyI+5bem57uEIMK3IDMuM1Y8L3RleHQ+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24gY2VudGVyIiB4PSI3MjUiIHk9IjIzNyIgc3R5bGU9ImZpbGw6IzlhM2UyNiI+5Y+z57uEIMK3IDVWPC90ZXh0PgogIDxyZWN0IHg9IjE1MSIgeT0iMjU5IiB3aWR0aD0iODg1IiBoZWlnaHQ9IjI0MSIgcng9IjE0IiBmaWxsPSIjMjgyZTM4IiBzdHJva2U9IiMxNzFkMjIiIHN0cm9rZS13aWR0aD0iNCIvPgogIDxyZWN0IHg9IjIzMyIgeT0iMjgwIiB3aWR0aD0iMzY4IiBoZWlnaHQ9IjEwOCIgcng9IjgiIGZpbGw9IiMzNjNlNDkiIHN0cm9rZT0iI2ExYjNhZiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHJlY3QgeD0iNjE0IiB5PSIyODAiIHdpZHRoPSIzNDUiIGhlaWdodD0iMTA4IiByeD0iOCIgZmlsbD0iIzM2M2U0OSIgc3Ryb2tlPSIjZjdiNjVmIiBzdHJva2Utd2lkdGg9IjMiLz4KICA8dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iMTc0IiB5PSIzMTgiPkdORDwvdGV4dD48dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iMTc0IiB5PSIzNjUiPjNWMzwvdGV4dD4KICA8dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iOTA2IiB5PSIzMTgiPkdORDwvdGV4dD48dGV4dCBjbGFzcz0ibGlnaHQgcGludGV4dCIgeD0iOTA5IiB5PSIzNjUiPjVWPC90ZXh0PgogIDxnPgogICAgPHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSIyNzIiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iMzI0IiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9IjM3NiIgeT0iMzExIi8+PHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSI0MjgiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iNDgwIiB5PSIzMTEiLz4KICAgIDx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjI3MiIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iMzI0IiB5PSIzNTgiLz48dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSIzNzYiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjQyOCIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iNDgwIiB5PSIzNTgiLz4KICAgIDx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iNjQ0IiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9IjY5NiIgeT0iMzExIi8+PHVzZSBocmVmPSIjcGluLWJsYWNrIiB4PSI3NDgiIHk9IjMxMSIvPjx1c2UgaHJlZj0iI3Bpbi1ibGFjayIgeD0iODAwIiB5PSIzMTEiLz48dXNlIGhyZWY9IiNwaW4tYmxhY2siIHg9Ijg1MiIgeT0iMzExIi8+CiAgICA8dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSI2NDQiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9IjY5NiIgeT0iMzU4Ii8+PHVzZSBocmVmPSIjcGluLXJlZCIgeD0iNzQ4IiB5PSIzNTgiLz48dXNlIGhyZWY9IiNwaW4tcmVkIiB4PSI4MDAiIHk9IjM1OCIvPjx1c2UgaHJlZj0iI3Bpbi1yZWQiIHg9Ijg1MiIgeT0iMzU4Ii8+CiAgPC9nPgogIDx0ZXh0IGNsYXNzPSJsaWdodCBzbWFsbCIgeD0iMTgyIiB5PSI0MjciPuS4iuaOkum7keiJsu+8mkdOROOAgO+8j+OAgOS4i+aOkue6ouiJsu+8mueUteWOi+ato+aegTwvdGV4dD4KICA8cmVjdCB4PSI2MzMiIHk9IjQ0OSIgd2lkdGg9IjY3IiBoZWlnaHQ9IjMxIiByeD0iNiIgZmlsbD0iIzk5OWJhMiIvPjxyZWN0IHg9IjY0NCIgeT0iNDU3IiB3aWR0aD0iNDUiIGhlaWdodD0iMTUiIHJ4PSIzIiBmaWxsPSIjZDIzZDM4Ii8+CiAgPHRleHQgY2xhc3M9ImxpZ2h0IHNtYWxsIiB4PSI3MTQiIHk9IjQ3MyI+57qi6Imy5oyJ6ZKuPC90ZXh0PgogIDxyZWN0IHg9Ijk3NCIgeT0iNDA3IiB3aWR0aD0iNzIiIGhlaWdodD0iNTMiIHJ4PSI5IiBmaWxsPSIjYWFiM2JjIiBzdHJva2U9IiM1MDU1NWQiIHN0cm9rZS13aWR0aD0iMiIvPgogIDx0ZXh0IGNsYXNzPSJsaWdodCBtaWNybyIgeD0iODkxIiB5PSI0MzkiPlR5cGUtQzwvdGV4dD48dGV4dCBjbGFzcz0ibWljcm8gc3ViIiB4PSI4NTgiIHk9IjUyNCI+5Y+z5L6nIFR5cGUtQ++8muWFheeUtei+k+WFpe+8jOS4jeaOpei0n+i9vTwvdGV4dD4KCiAgPHJlY3QgeD0iNTUiIHk9IjU2MiIgd2lkdGg9IjEwOTAiIGhlaWdodD0iMjE4IiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI2M5ZDhjYSIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPHRleHQgY2xhc3M9InNlY3Rpb24iIHg9Ijc4IiB5PSI2MDQiPue7memprOi+vumpseWKqOadv+S+m+eUtSDCtyDop4TmoLznoa7orqTlkI7lho3mjqU8L3RleHQ+CiAgPHRleHQgY2xhc3M9InBpbnRleHQiIHg9IjgwIiB5PSI2NTciIHN0eWxlPSJmaWxsOiM5YTNlMjYiPuWPs+e7hOS4i+aOkiA1VjwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiNiOTUxMzQiIGQ9Ik0yNzAgNjQ5SDQyNSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI0NTAiIHk9IjY1NyI+TDkxMTBTIFZDQzwvdGV4dD4KICA8dGV4dCBjbGFzcz0icGludGV4dCIgeD0iODAiIHk9IjcxMyI+5Y+z57uE5LiK5o6SIEdORDwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiM1NTY5NzIiIGQ9Ik0yNzAgNzA1SDQyNSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI0NTAiIHk9IjcxMyI+TDkxMTBTIEdORDwvdGV4dD48cGF0aCBjbGFzcz0ic3Ryb2tlIiBzdHJva2U9IiM1NTY5NzIiIGQ9Ik02MzUgNzA1SDc1NSIvPjx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI3ODMiIHk9IjcxMyI+UzMgR05E77yI5YWx5Zyw77yJPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzbWFsbCBzdWIiIHg9IjgwIiB5PSI3NTMiPuacrOasoeW3pue7hCAzVjMg55WZ56m677ybUzMg5ZKM6Z+z6aKR5p2/57un57ut55SoIFVTQiDkvpvnlLXvvIzkuKTovrnnmoQgNVYg5LiN5LqS6L+e44CCPC90ZXh0PgoKICA8cmVjdCB4PSI1NSIgeT0iODAzIiB3aWR0aD0iMTA5MCIgaGVpZ2h0PSIxMTMiIHJ4PSIxNiIgZmlsbD0iI2ZmZWZjZSIvPgogIDx0ZXh0IGNsYXNzPSJwaW50ZXh0IiB4PSI3OCIgeT0iODQwIj7lhYjnoa7orqTmnoHmgKfvvIzlho3noa7orqTog73luKbnlLXmnLrvvJvnhafniYflj6rnoa7orqTkuobmjpLpkojmoIfor4bjgII8L3RleHQ+CiAgPHRleHQgY2xhc3M9InNtYWxsIiB4PSI3OCIgeT0iODcyIj7mqKHlnZfnqbrovb3ml7bvvIzlpKfkurrnlKjnm7TmtYHnlLXljovmoaPmoLjlr7nlj7Pnu4TnuqYgKzVW44CC55S15py66aKd5a6a55S15Y6L44CB5ZCv5Yqo55S15rWB5ZKM5qih5Z2X6L6T5Ye66IO95Yqb5pyq5qC45a+55YmN77yMPC90ZXh0PgogIDx0ZXh0IGNsYXNzPSJzbWFsbCIgeD0iNzgiIHk9IjkwMCI+5YWI5LiN5o6l6amx5Yqo5p2/IFZDQ+OAgeS4jeaPkueUteacuu+8m+esrOS4gOasoeW4pueUteacuueCueWKqOS8mOWFiOeUqOWQiOmAgueahOmZkOa1geeUtea6kOOAgjwvdGV4dD4KICA8dGV4dCBjbGFzcz0ibWljcm8gc3ViIiB4PSI1NSIgeT0iOTUwIj4yMDI2LTEyLTIw44CAL+OAgOaMieaPkOS+m+eahOato+mdoueFp+eJh+e7mOWItuOAgMK344CA56S65oSP5Zu+5LiN5piv5bim6L296aqM5pS26K6w5b2VPC90ZXh0Pgo8L3N2Zz4K" width="1200" height="976" alt="模块正面排针图：左右上排为地，下排左边 3.3V、右边 5V。右侧的 Type-C 是充电输入。"><figcaption>空载测得约 +5V 只确认电压和极性，不代表能带电机。首次带电机点动优先用符合规格的独立限流电源。</figcaption></figure>
   <p class="route"><strong>台架分开供电：</strong>S3 及音频板用 USB 侧供电，马达驱动用独立电源；只共地，<strong>两边的 5V 不互连</strong>。若用采购模块的 5V 带马达，先确认电机额定电压、启动电流和模块输出能力。左组 3.3V 不接。</p>
 </section>
 
 <section id="motor" class="paper-start" aria-labelledby="motor-title">
-  <h2 id="motor-title"><span class="num">03</span>连马达小板，先不插马达</h2>
-  <p class="intro">先按端口丝印找线，再空载检查。第一次装马达时不要直接落地试走。</p>
+  <h2 id="motor-title"><span class="num">04</span>连马达小板，先不插马达</h2>
+  <p class="intro">S3 只有右排接这块驱动板。电源模块和马达接到 L9110S，<strong>不经过 S3 的正极或信号脚</strong>。第一次装马达时不要直接落地试走。</p>
+  <p class="map-scroll">小屏可在图内左右滑动，查看两排针脚。</p>
+  <figure class="sheet map-view" tabindex="0" aria-label="按 S3 针序画的驱动板接线，小屏可左右滑动">
+      <svg class="mechanic pin-map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 680" role="img" aria-labelledby="map-motor-title map-motor-desc">
+      <title id="map-motor-title">主板右排接 L9110S 驱动板</title><desc id="map-motor-desc">H2 第16针 IO47 接 INA，第17针 IO21 接 INB，第20针 GND 接共地点。驱动电源正极来自独立马达电源；负极和驱动板、S3 共地。</desc>
+      <rect width="900" height="680" rx="16" fill="#f1f4ec"/>
+      <use href="#s3-physical-board"/>
+      <g data-route="H2-16" aria-label="H2-16 接 L9110S INA"><path d="M617 497H695" stroke="#285b82" stroke-width="4"/><circle cx="617" cy="497" r="8" fill="#fff" stroke="#285b82" stroke-width="4"/><rect x="696" y="485" width="192" height="24" rx="5" fill="#285b82"/><text x="703" y="503" class="map-callout" text-anchor="start">L9110S INA</text></g>
+      <g data-route="H2-17" aria-label="H2-17 接 L9110S INB"><path d="M617 524H695" stroke="#285b82" stroke-width="4"/><circle cx="617" cy="524" r="8" fill="#fff" stroke="#285b82" stroke-width="4"/><rect x="696" y="512" width="192" height="24" rx="5" fill="#285b82"/><text x="703" y="530" class="map-callout" text-anchor="start">L9110S INB</text></g>
+      <g data-route="H2-20" aria-label="H2-20 接 共地 → L9110S GND"><path d="M617 605H695" stroke="#4b6168" stroke-width="4"/><circle cx="617" cy="605" r="8" fill="#fff" stroke="#4b6168" stroke-width="4"/><rect x="696" y="593" width="192" height="24" rx="5" fill="#4b6168"/><text x="703" y="611" class="map-callout" text-anchor="start">共地 → L9110S GND</text></g>
+      </svg>
+    <figcaption>只看右排靠近 USB 的三根线：第 16 针 <code>IO47 → INA</code>、第 17 针 <code>IO21 → INB</code>、第 20 针 <code>GND</code> 共地。主板同时接音频板时，用一处 GND 分接，不把几个端子硬塞到同一根排针上。</figcaption>
+  </figure>
   <div class="sheet">
     <table>
       <caption>从哪儿接到哪儿</caption>
@@ -98,28 +195,26 @@
   </div>
 </section>
 
-<section id="frame" class="paper-start" aria-labelledby="frame-title">
-  <h2 id="frame-title"><span class="num">04</span>把马达、板卡和喇叭固定到木架</h2>
-  <p class="intro">马达台架点动通过后才装木架。下面画的是装配关系，不是孔位尺寸图；左右腿和连杆方向以你的实物套件图为准。</p>
-  <figure class="sheet">
-    <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" role="img" aria-labelledby="frame-diagram-title frame-diagram-desc">
-      <title id="frame-diagram-title">木架、板卡、马达和腿的位置示意</title><desc id="frame-diagram-desc">驱动板、音频板和主板使用绝缘垫柱，喇叭固定外圈，马达固定在底盘上。转轴和连杆在侧面；走线从固定点绕开它们。电源固定在低处，开关朝外。架空底盘后脚不碰桌面。</desc>
-      <rect width="960" height="395" rx="18" fill="#f5f3ea"/>
-      <g stroke="#784f30" stroke-width="3" fill="#bc8d61" opacity=".64"><rect x="303" y="225" width="26" height="70" rx="5" transform="rotate(11 315 233)"/><rect x="530" y="225" width="26" height="70" rx="5" transform="rotate(-11 542 233)"/></g>
-      <g stroke="#80522f" stroke-width="3" fill="#ddad75"><rect x="264" y="205" width="367" height="29" rx="7"/><rect x="559" y="145" width="47" height="63" rx="7"/><rect x="557" y="121" width="127" height="55" rx="13"/><rect x="657" y="146" width="55" height="29" rx="10"/><rect x="572" y="123" width="24" height="40" rx="6" fill="#905a37"/><circle cx="645" cy="143" r="4" fill="#233f35"/><rect x="274" y="233" width="31" height="80" rx="7" transform="rotate(10 292 238)"/><rect x="567" y="231" width="30" height="79" rx="7" transform="rotate(-10 581 236)"/><path d="M281 277H585" stroke-width="11"/><circle cx="290" cy="233" r="8" fill="#f1dca7"/><circle cx="581" cy="233" r="8" fill="#f1dca7"/></g>
-      <g stroke="#274539" stroke-width="3"><rect x="316" y="163" width="65" height="32" rx="5" fill="#5f947f"/><rect x="396" y="165" width="53" height="30" rx="5" fill="#4b637c"/><rect x="460" y="152" width="72" height="42" rx="8" fill="#ebb74d"/><rect x="369" y="234" width="103" height="29" rx="6" fill="#666b77"/><circle cx="270" cy="180" r="20" fill="#454f4c"/><circle cx="270" cy="180" r="12" fill="#b1baa9"/><rect x="333" y="124" width="49" height="26" rx="5" fill="#8d70a3"/><path d="M306 190C314 141 429 138 465 164" fill="none" stroke="#267761" stroke-width="4" stroke-dasharray="7 5"/></g>
-      <path d="M211 345H733" stroke="#b7b5a4" stroke-width="3" stroke-dasharray="10 6"/><path d="M327 344L354 260 M530 344L505 260" stroke="#8c9b9a" stroke-width="8" opacity=".67"/>
-      <g fill="none" stroke="#58715e" stroke-width="2.5"><path d="M174 93H313L354 161"/><path d="M721 91H559L504 149"/><path d="M190 273H247L278 276"/><path d="M722 263H631L477 249"/><path d="M709 327H619L531 342"/></g>
-      <g style="font:700 22px system-ui,'PingFang SC',sans-serif;fill:#20372f"><text x="24" y="90">板卡上垫柱</text><text x="24" y="119">线固定在内侧</text><text x="725" y="90">固定马达外壳</text><text x="24" y="272">腿和连杆</text><text x="24" y="300">活动时不能碰线</text><text x="730" y="263">电源固定在低处</text><text x="730" y="292">开关留在外面</text><text x="715" y="333">架空测试</text></g>
-    </svg>
-    <figcaption>先断电检查连杆不卡、线束不夹。S3、驱动板、音频板下留绝缘间隔；喇叭固定外圈，麦克风孔露出来。先不落地，装好后看第 06 步。</figcaption>
-  </figure>
-</section>
-
 <section id="audio" class="paper-start voice" aria-labelledby="audio-title">
   <h2 id="audio-title"><span class="num">05</span>接齐音频板七根线</h2>
   <p class="intro">同一套整机接线，音频板用 LMD2718＋NS4168 组合板。接线时全机断电，存储卡槽留空。</p>
   <p class="route"><strong>别混接两根数据线：</strong><code>SDA → GPIO38</code> 是喇叭播放，<code>DATA → GPIO14</code> 是麦克风收音。<code>VCC → S3 5V</code> 只适用于这款组合板。</p>
+  <p class="map-scroll">小屏可在图内左右滑动，查看两排针脚。</p>
+  <figure class="sheet map-view" tabindex="0" aria-label="按 S3 针序画的音频板接线，小屏可左右滑动">
+      <svg class="mechanic pin-map" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 680" role="img" aria-labelledby="map-audio-title map-audio-desc">
+      <title id="map-audio-title">按主板两排实际针序连接音频组合板</title><desc id="map-audio-desc">左排第19针 IO14 接 DATA、第20针 5V_IN 接 VCC。右排第3针 IO1 接 LRCLK、第5针 IO42 接 CLK、第6针 IO41 接 BCLK、第9针 IO38 接 SDA、第20针 GND 接共地点。</desc>
+      <rect width="900" height="680" rx="16" fill="#f1f4ec"/>
+      <use href="#s3-physical-board"/>
+      <g data-route="H1-19" aria-label="H1-19 接 音频 DATA"><path d="M283 578H195" stroke="#65458b" stroke-width="4"/><circle cx="283" cy="578" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="12" y="566" width="179" height="24" rx="5" fill="#65458b"/><text x="19" y="584" class="map-callout" text-anchor="start">音频 DATA</text></g>
+      <g data-route="H1-20" aria-label="H1-20 接 音频 VCC"><path d="M283 605H195" stroke="#9f4423" stroke-width="4"/><circle cx="283" cy="605" r="8" fill="#fff" stroke="#9f4423" stroke-width="4"/><rect x="12" y="593" width="179" height="24" rx="5" fill="#9f4423"/><text x="19" y="611" class="map-callout" text-anchor="start">音频 VCC</text></g>
+      <g data-route="H2-3" aria-label="H2-3 接 音频 LRCLK"><path d="M617 146H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="146" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="134" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="152" class="map-callout" text-anchor="start">音频 LRCLK</text></g>
+      <g data-route="H2-5" aria-label="H2-5 接 音频 CLK"><path d="M617 200H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="200" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="188" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="206" class="map-callout" text-anchor="start">音频 CLK</text></g>
+      <g data-route="H2-6" aria-label="H2-6 接 音频 BCLK"><path d="M617 227H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="227" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="215" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="233" class="map-callout" text-anchor="start">音频 BCLK</text></g>
+      <g data-route="H2-9" aria-label="H2-9 接 音频 SDA"><path d="M617 308H695" stroke="#65458b" stroke-width="4"/><circle cx="617" cy="308" r="8" fill="#fff" stroke="#65458b" stroke-width="4"/><rect x="696" y="296" width="192" height="24" rx="5" fill="#65458b"/><text x="703" y="314" class="map-callout" text-anchor="start">音频 SDA</text></g>
+      <g data-route="H2-20" aria-label="H2-20 接 共地 → 音频 GND"><path d="M617 605H695" stroke="#4b6168" stroke-width="4"/><circle cx="617" cy="605" r="8" fill="#fff" stroke="#4b6168" stroke-width="4"/><rect x="696" y="593" width="192" height="24" rx="5" fill="#4b6168"/><text x="703" y="611" class="map-callout" text-anchor="start">共地 → 音频 GND</text></g>
+      </svg>
+    <figcaption>这块音频板跨两排接：<strong>左排两根、右排五根</strong>。左排靠 USB 的两针是 <code>DATA</code> 和 <code>VCC</code>，别在右排找。</figcaption>
+  </figure>
   <figure class="sheet">
     <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" role="img" aria-labelledby="sound-diagram-title sound-diagram-desc">
       <title id="sound-diagram-title">音频板七针正面示意</title><desc id="sound-diagram-desc">左侧由上至下为 LRCLK 接 GPIO1、BCLK 接 GPIO41、SDA 接 GPIO38、DATA 接 GPIO14、CLK 接 GPIO42、VCC 接主板 5V、GND 共地。右侧白色插座接喇叭。</desc>
@@ -156,8 +251,26 @@
   </div>
 </section>
 
+<section id="frame" class="paper-start" aria-labelledby="frame-title">
+  <h2 id="frame-title"><span class="num">06</span>把马达、板卡和喇叭固定到木架</h2>
+  <p class="intro">马达台架点动通过后才装木架。下面画的是装配关系，不是孔位尺寸图；左右腿和连杆方向以你的实物套件图为准。</p>
+  <figure class="sheet">
+    <svg class="mechanic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" role="img" aria-labelledby="frame-diagram-title frame-diagram-desc">
+      <title id="frame-diagram-title">木架、板卡、马达和腿的位置示意</title><desc id="frame-diagram-desc">驱动板、音频板和主板使用绝缘垫柱，喇叭固定外圈，马达固定在底盘上。转轴和连杆在侧面；走线从固定点绕开它们。电源固定在低处，开关朝外。架空底盘后脚不碰桌面。</desc>
+      <rect width="960" height="395" rx="18" fill="#f5f3ea"/>
+      <g stroke="#784f30" stroke-width="3" fill="#bc8d61" opacity=".64"><rect x="303" y="225" width="26" height="70" rx="5" transform="rotate(11 315 233)"/><rect x="530" y="225" width="26" height="70" rx="5" transform="rotate(-11 542 233)"/></g>
+      <g stroke="#80522f" stroke-width="3" fill="#ddad75"><rect x="264" y="205" width="367" height="29" rx="7"/><rect x="559" y="145" width="47" height="63" rx="7"/><rect x="557" y="121" width="127" height="55" rx="13"/><rect x="657" y="146" width="55" height="29" rx="10"/><rect x="572" y="123" width="24" height="40" rx="6" fill="#905a37"/><circle cx="645" cy="143" r="4" fill="#233f35"/><rect x="274" y="233" width="31" height="80" rx="7" transform="rotate(10 292 238)"/><rect x="567" y="231" width="30" height="79" rx="7" transform="rotate(-10 581 236)"/><path d="M281 277H585" stroke-width="11"/><circle cx="290" cy="233" r="8" fill="#f1dca7"/><circle cx="581" cy="233" r="8" fill="#f1dca7"/></g>
+      <g stroke="#274539" stroke-width="3"><rect x="316" y="163" width="65" height="32" rx="5" fill="#5f947f"/><rect x="396" y="165" width="53" height="30" rx="5" fill="#4b637c"/><rect x="460" y="152" width="72" height="42" rx="8" fill="#ebb74d"/><rect x="369" y="234" width="103" height="29" rx="6" fill="#666b77"/><circle cx="270" cy="180" r="20" fill="#454f4c"/><circle cx="270" cy="180" r="12" fill="#b1baa9"/><rect x="333" y="124" width="49" height="26" rx="5" fill="#8d70a3"/><path d="M306 190C314 141 429 138 465 164" fill="none" stroke="#267761" stroke-width="4" stroke-dasharray="7 5"/></g>
+      <path d="M211 345H733" stroke="#b7b5a4" stroke-width="3" stroke-dasharray="10 6"/><path d="M327 344L354 260 M530 344L505 260" stroke="#8c9b9a" stroke-width="8" opacity=".67"/>
+      <g fill="none" stroke="#58715e" stroke-width="2.5"><path d="M174 93H313L354 161"/><path d="M721 91H559L504 149"/><path d="M190 273H247L278 276"/><path d="M722 263H631L477 249"/><path d="M709 327H619L531 342"/></g>
+      <g style="font:700 22px system-ui,'PingFang SC',sans-serif;fill:#20372f"><text x="24" y="90">板卡上垫柱</text><text x="24" y="119">线固定在内侧</text><text x="725" y="90">固定马达外壳</text><text x="24" y="272">腿和连杆</text><text x="24" y="300">活动时不能碰线</text><text x="730" y="263">电源固定在低处</text><text x="730" y="292">开关留在外面</text><text x="715" y="333">架空测试</text></g>
+    </svg>
+    <figcaption>先断电检查连杆不卡、线束不夹。S3、驱动板、音频板下留绝缘间隔；喇叭固定外圈，麦克风孔露出来。先不落地，装好后看第 07 步。</figcaption>
+  </figure>
+</section>
+
 <section id="verify" class="paper-start" aria-labelledby="verify-title">
-  <h2 id="verify-title"><span class="num">06</span>同一套接线，分步通电检查</h2>
+  <h2 id="verify-title"><span class="num">07</span>同一套接线，分步通电检查</h2>
   <div class="sheet check">
     <ol>
       <li><strong>先听声音：</strong>马达电源保持关闭，只给主板和音频板通电。说「小白小白」，看能不能听到「我在」；等播完几秒再说一次。USB 直触发「我在」已实机听到，语音唤醒须另验。</li>
