@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="976" viewBox="0 0 1200 976" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">小木狗的电源模块：左边 3.3V，右边 5V</title>
+  <desc id="desc">依照用户正面照片，Type-C 朝右、红色按钮靠下。上方两组排针的上排黑色均标 GND；下排红色左组标 3V3，右组标 5V。验证带载能力后，右组 5V 可供 L9110S VCC，右组 GND 接驱动板 GND 并与 S3 共地；电机与 S3 的 5V 不相连。</desc>
+  <style>
+    text { font-family: "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; fill: #193629; font-size: 24px }
+    .title { font-size: 47px; font-weight: 800 } .sub { fill: #4c655a } .section { font-size: 27px; font-weight: 760 }
+    .small { font-size: 19px } .micro { font-size: 16px } .light { fill: #fff7e8 } .center { text-anchor: middle }
+    .pintext { font-size: 21px; font-weight: 740 } .stroke { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <defs>
+    <g id="pin-black"><rect x="-15" y="-15" width="30" height="30" rx="5" fill="#181b23" stroke="#66727e" stroke-width="2"/><rect x="-4" y="-6" width="8" height="12" rx="2" fill="#acb2b3"/></g>
+    <g id="pin-red"><rect x="-15" y="-15" width="30" height="30" rx="5" fill="#e1493e" stroke="#ffa394" stroke-width="2"/><rect x="-4" y="-6" width="8" height="12" rx="2" fill="#f6cab2"/></g>
+  </defs>
+  <rect width="1200" height="976" fill="#f7f6ee"/>
+  <text class="micro sub" x="56" y="51">AILAB　/　小木狗　/　马达供电核对卡</text>
+  <text class="title" x="54" y="113">左边 3.3V，右边 5V</text>
+  <text class="sub" x="56" y="155">维创梦工厂电源模块 · 正面示意 · Type-C 口朝右，红色按钮靠下</text>
+
+  <rect x="55" y="192" width="1090" height="346" rx="20" fill="#fff" stroke="#c9d8ca" stroke-width="2"/>
+  <text class="section center" x="380" y="237">左组 · 3.3V</text>
+  <text class="section center" x="725" y="237" style="fill:#9a3e26">右组 · 5V</text>
+  <rect x="151" y="259" width="885" height="241" rx="14" fill="#282e38" stroke="#171d22" stroke-width="4"/>
+  <rect x="233" y="280" width="368" height="108" rx="8" fill="#363e49" stroke="#a1b3af" stroke-width="2"/>
+  <rect x="614" y="280" width="345" height="108" rx="8" fill="#363e49" stroke="#f7b65f" stroke-width="3"/>
+  <text class="light pintext" x="174" y="318">GND</text><text class="light pintext" x="174" y="365">3V3</text>
+  <text class="light pintext" x="906" y="318">GND</text><text class="light pintext" x="909" y="365">5V</text>
+  <g>
+    <use href="#pin-black" x="272" y="311"/><use href="#pin-black" x="324" y="311"/><use href="#pin-black" x="376" y="311"/><use href="#pin-black" x="428" y="311"/><use href="#pin-black" x="480" y="311"/>
+    <use href="#pin-red" x="272" y="358"/><use href="#pin-red" x="324" y="358"/><use href="#pin-red" x="376" y="358"/><use href="#pin-red" x="428" y="358"/><use href="#pin-red" x="480" y="358"/>
+    <use href="#pin-black" x="644" y="311"/><use href="#pin-black" x="696" y="311"/><use href="#pin-black" x="748" y="311"/><use href="#pin-black" x="800" y="311"/><use href="#pin-black" x="852" y="311"/>
+    <use href="#pin-red" x="644" y="358"/><use href="#pin-red" x="696" y="358"/><use href="#pin-red" x="748" y="358"/><use href="#pin-red" x="800" y="358"/><use href="#pin-red" x="852" y="358"/>
+  </g>
+  <text class="light small" x="182" y="427">上排黑色：GND　／　下排红色：电压正极</text>
+  <rect x="633" y="449" width="67" height="31" rx="6" fill="#999ba2"/><rect x="644" y="457" width="45" height="15" rx="3" fill="#d23d38"/>
+  <text class="light small" x="714" y="473">红色按钮</text>
+  <rect x="974" y="407" width="72" height="53" rx="9" fill="#aab3bc" stroke="#50555d" stroke-width="2"/>
+  <text class="light micro" x="891" y="439">Type-C</text><text class="micro sub" x="858" y="524">右侧 Type-C：充电输入，不接负载</text>
+
+  <rect x="55" y="562" width="1090" height="218" rx="20" fill="#fff" stroke="#c9d8ca" stroke-width="2"/>
+  <text class="section" x="78" y="604">给马达驱动板供电 · 规格确认后再接</text>
+  <text class="pintext" x="80" y="657" style="fill:#9a3e26">右组下排 5V</text><path class="stroke" stroke="#b95134" d="M270 649H425"/><text class="pintext" x="450" y="657">L9110S VCC</text>
+  <text class="pintext" x="80" y="713">右组上排 GND</text><path class="stroke" stroke="#556972" d="M270 705H425"/><text class="pintext" x="450" y="713">L9110S GND</text><path class="stroke" stroke="#556972" d="M635 705H755"/><text class="pintext" x="783" y="713">S3 GND（共地）</text>
+  <text class="small sub" x="80" y="753">本次左组 3V3 留空；S3 和音频板继续用 USB 供电，两边的 5V 不互连。</text>
+
+  <rect x="55" y="803" width="1090" height="113" rx="16" fill="#ffefce"/>
+  <text class="pintext" x="78" y="840">先确认极性，再确认能带电机；照片只确认了排针标识。</text>
+  <text class="small" x="78" y="872">模块空载时，大人用直流电压档核对右组约 +5V。电机额定电压、启动电流和模块输出能力未核对前，</text>
+  <text class="small" x="78" y="900">先不接驱动板 VCC、不插电机；第一次带电机点动优先用合适的限流电源。</text>
+  <text class="micro sub" x="55" y="950">2026-12-20　/　按提供的正面照片绘制　·　示意图不是带载验收记录</text>
+</svg>

@@ -89,7 +89,7 @@ def bundle(out):
         for name in ('wooden-crawler-build.md','wooden-crawler-build.html','wooden-crawler-wiring.md',
                      'wooden-crawler-wiring.html','wooden-crawler-wiring.svg','wooden-crawler-wiring-kids.svg',
                      'wooden-dog-realistic.blend','wooden-dog-realistic-hero.png','wooden-dog-audio.blend',
-                     'wooden-dog-audio-wiring.svg','wooden-dog-audio.png','wooden-dog-audio-detail.png','wooden-dog-audio.mp4'):
+                     'wooden-dog-power-wiring.svg','wooden-dog-audio-wiring.svg','wooden-dog-audio.png','wooden-dog-audio-detail.png','wooden-dog-audio.mp4'):
             z.write(LAB/name,'docs/lab/'+name)
         for name in ('render_wooden_dog_scene.py','render_wooden_dog_audio.py','package_dog_audio.py'):
             z.write(ROOT/'tools'/name,'tools/'+name)

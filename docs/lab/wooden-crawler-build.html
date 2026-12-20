@@ -34,7 +34,7 @@
 <section id="preview" class="render-card" aria-label="Blender 写实预览"><h2>Blender 写实预览</h2><p>这里仅展示木纹、螺丝和元件材质，不能照图混接马达与麦克风。请按所选版本的端口图接线。</p><img src="wooden-dog-realistic-hero.png" alt="木质机器狗木架、PCB、马达、驱动板和麦克风的 Blender 写实渲染" /><p><a href="wooden-dog-realistic.blend">下载 Blender 场景</a> · <a href="../../tools/render_wooden_dog_scene.py">查看生成脚本</a></p></section>
 <section class="render-card" id="audioCard" hidden><h2>装好后，从上方检查</h2><p>左边是喇叭，中间是主板，右边是麦克风和功放合在一起的音频板。图中位置和线色仅为示意。实物板第 3 口 SDA 接 GPIO38，第 6 口 VCC 接主板 5V，以七线图为准。</p><a href="wooden-dog-audio-detail.png"><img src="wooden-dog-audio-detail.png" alt="音频安装特写，喇叭仅通过两根线接到音频板的输出插座"></a><p><a href="wooden-dog-audio.blend">可编辑动画场景</a> · <a href="../../tools/render_wooden_dog_audio.py">生成脚本</a> · <a href="wooden-dog-audio.png">整机图</a></p></section>
 <footer>这是装配示意，不控制实物。孔位、腿的方向和固定件以木架套件图为准。自动播放只供预览，不代替大人的安全检查。
-<nav><a href="wooden-crawler-build.md">现场手册</a><a href="wooden-crawler-wiring-kids.svg">孩子的端口图</a><a href="wooden-crawler-wiring.svg">成人接线图</a><a href="wooden-crawler-wiring.md">逐线核对表</a></nav></footer>
+<nav><a href="wooden-crawler-build.md">现场手册</a><a href="wooden-crawler-wiring-kids.svg">孩子的端口图</a><a href="wooden-crawler-wiring.svg">成人接线图</a><a href="wooden-dog-power-wiring.svg">电源模块端口图</a><a href="wooden-crawler-wiring.md">逐线核对表</a></nav></footer>
 </main>
 <script>
 'use strict';
@@ -43,7 +43,7 @@ const colors=['#178366','#cc722b','#55636d','#8b559f','#216d9a'];
 const walkPins=['IO47 — INA','IO21 — INB','GND — GND'];
 const walkSteps=[
  ['摆好零件','找出木架、主板、马达小板、马达和遥控器。把麦克风收起来。','先关好所有电源。找到马达的两针插头。',[]],
- ['给两块板连三根线','顺着每条线找两端的名字。线束已经做好，就整束核对，不要拆开。','大人接配套供电线。马达插座先空着。',walkPins],
+ ['给两块板连三根线','顺着每条线找两端的名字。线束已经做好，就整束核对，不要拆开。','电源模块正面左组 3.3V、右组 5V。大人先核对电压和输出能力；VCC 和马达插座先留空。',walkPins],
  ['不插马达，先试停止','遥控器已配好。大人等连接成功后，按住 BOOT 满 5 秒、不到 9 秒松开。15 秒内按一下左键并松开，再短按 ↑。','大人确认松手、断连和超时会停。未验证就别插马达。',walkPins],
  ['插好马达，试转一下','全部断电。固定好马达，转轴悬空，两针插头插进马达小板。手离开后由大人通电，重新解锁。','短按 ↑，松手看轴是否停下。每次最多 1 秒。试完断电。',['两针插头 — 马达口']],
  ['把马达装进木架','按套件图装侧板、腿和连杆。先检查转动是否顺畅，再固定马达、主板和小板。','全程断电。扎好线，不能碰到转轴和腿。',[]],

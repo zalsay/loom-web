@@ -162,7 +162,8 @@
     <text class="pin" x="88" y="1273">主板只用已核对的供电接口。若采用稳压 5 V 线束：正极 → 5V_IN（H1-20）、负极 → GND（H2-20）</text>
     <text class="note pText" x="88" y="1296">板上两口 USB 的 VBUS 均与 5V_IN 相通。禁止双路供电；不直连裸电芯。</text>
     <text class="note" x="72" y="1340">图 A、B、C 不接喇叭。需要播放「我在」时，改看音频版 D 的七线图。</text>
-    <text class="note" x="72" y="1371">音频版 D：SDA 接 GPIO38，DATA 接 GPIO14，VCC 接 S3 的 5V。请完整核对其余四根线。</text>
+    <text class="note" x="72" y="1371">采购电源正面（Type-C 朝右）：左组 3V3、右组 5V。上排黑色为 GND，下排红色为正极。</text>
+    <text class="note" x="72" y="1398">接电机前先核对额定值和带载能力；首次点动优先用限流电源。模块 5V 不与 S3 USB 侧的 5V 互连。</text>
   </g>
-  <text class="meta" x="48" y="1447">图纸 REV 05 · 2026-12-19 · 音频版 D 已试听；电机和备选麦克风单独验收</text>
+  <text class="meta" x="48" y="1447">图纸 REV 06 · 2026-12-20 · 电源排针按实物照片核对；电机带载仍待验</text>
 </svg>
